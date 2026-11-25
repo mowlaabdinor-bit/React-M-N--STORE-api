@@ -119,11 +119,24 @@ function Navbar() {
           </Link>
 
           <nav className="flex items-center gap-0.5 sm:gap-1">
+            <Link to="/" className={linkClass}>
+              <span>Ana Sayfa</span>
+            </Link>
+
             {user ? (
               <>
                 <span className="mr-1 hidden text-sm text-blue-100 lg:inline">
                   Merhaba, {firstName}
                 </span>
+
+                <Link
+                  to="/orders"
+                  aria-label="Siparişlerim"
+                  className={linkClass}
+                >
+                  <span aria-hidden="true">📦</span>
+                  <span className="hidden sm:inline">Siparişlerim</span>
+                </Link>
 
                 <Link
                   to="/favorites"
@@ -145,6 +158,15 @@ function Navbar() {
               </>
             ) : (
               <>
+                <Link
+                  to="/orders"
+                  aria-label="Siparişlerim"
+                  className={linkClass}
+                >
+                  <span aria-hidden="true">📦</span>
+                  <span className="hidden sm:inline">Siparişlerim</span>
+                </Link>
+
                 <Link to="/login" className={linkClass}>
                   Giriş Yap
                 </Link>

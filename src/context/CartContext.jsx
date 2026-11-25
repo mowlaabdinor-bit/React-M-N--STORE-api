@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useReducer } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react'
 
 const STORAGE_KEY = 'mini-store-cart'
 
@@ -100,6 +109,24 @@ function cartReducer(state, action) {
 export function CartProvider({ children }) {
   // Lazy initializer: LocalStorage sadece ilk render'da okunur
   const [items, dispatch] = useReducer(cartReducer, undefined, loadCart)
+  const [toast, setToast] = useState(null)
+  const toastTimerRef = useRef(null)
+
+  const showToast = useCallback((message = 'Ürün sepete eklendi ✓') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current)
+    }
+    setToast(message)
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+    }, 2800)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
 
   // Sepet her değiştiğinde kalıcı hâle getir
   useEffect(() => {
@@ -128,8 +155,11 @@ export function CartProvider({ children }) {
       items,
       totalItems,
       totalPrice,
-      addToCart: (product, quantity = 1) =>
-        dispatch({ type: 'ADD', payload: { product, quantity } }),
+      showToast,
+      addToCart: (product, quantity = 1) => {
+        dispatch({ type: 'ADD', payload: { product, quantity } })
+        showToast('Ürün sepete eklendi ✓')
+      },
       increaseQuantity: (id) => dispatch({ type: 'INCREASE', payload: id }),
       decreaseQuantity: (id) => dispatch({ type: 'DECREASE', payload: id }),
       removeFromCart: (id) => dispatch({ type: 'REMOVE', payload: id }),
@@ -137,9 +167,30 @@ export function CartProvider({ children }) {
       getQuantity: (id) =>
         items.find((item) => item.id === id)?.quantity ?? 0,
     }
-  }, [items])
+  }, [items, showToast])
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+      {toast && (
+        <aside
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl bg-brand-navy px-4 py-3 text-sm font-medium text-white shadow-xl ring-1 ring-white/10"
+        >
+          <span>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Bildirimi kapat"
+            className="ml-2 text-xs text-gray-400 hover:text-white"
+          >
+            ✕
+          </button>
+        </aside>
+      )}
+    </CartContext.Provider>
+  )
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

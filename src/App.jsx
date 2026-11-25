@@ -6,6 +6,7 @@ import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import Favorites from './pages/Favorites'
 import Home from './pages/Home'
+import Orders from './pages/Orders'
 import ProductDetail from './pages/ProductDetail'
 
 function HeroBanner() {
@@ -59,6 +60,7 @@ function App() {
           <Route path="/product/:id" element={<ProductDetail />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
+          <Route path="/orders" element={<Orders />} />
           <Route path="/login" element={<Auth key="login" mode="login" />} />
           <Route
             path="/register"

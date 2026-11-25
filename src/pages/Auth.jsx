@@ -136,7 +136,7 @@ function Auth({ mode }) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 px-6 py-3 font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-indigo-300"
+            className="w-full rounded-lg bg-brand-orange px-6 py-3 font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting
               ? 'Lütfen bekle...'
@@ -151,7 +151,7 @@ function Auth({ mode }) {
           <Link
             to={isRegister ? '/login' : '/register'}
             state={location.state}
-            className="font-medium text-indigo-600 hover:underline"
+            className="font-medium text-brand-orange hover:underline"
           >
             {isRegister ? 'Giriş yap' : 'Kayıt ol'}
           </Link>

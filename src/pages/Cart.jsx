@@ -24,7 +24,7 @@ function Cart() {
         </p>
         <Link
           to="/"
-          className="inline-block rounded-lg bg-indigo-600 px-6 py-3 font-semibold text-white transition hover:bg-indigo-700"
+          className="inline-block rounded-lg bg-brand-orange px-6 py-3 font-semibold text-white transition hover:brightness-110"
         >
           Alışverişe başla
         </Link>
@@ -34,6 +34,13 @@ function Cart() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
+      <Link
+        to="/"
+        className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-brand-orange hover:underline"
+      >
+        ← Alışverişe Devam Et
+      </Link>
+
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-3xl font-bold text-gray-900">Sepetim</h1>
         <button
@@ -68,7 +75,7 @@ function Cart() {
                 <div className="flex items-start justify-between gap-2">
                   <Link
                     to={`/product/${item.id}`}
-                    className="font-semibold text-gray-800 hover:text-indigo-600"
+                    className="font-semibold text-gray-800 hover:text-brand-orange"
                   >
                     {item.title}
                   </Link>
@@ -152,7 +159,7 @@ function Cart() {
           {/* Checkout Sayfasına Yönlendiren Link Butonu */}
           <Link
             to="/checkout"
-            className="mt-6 block w-full rounded-lg bg-indigo-600 px-6 py-3 text-center font-semibold text-white transition hover:bg-indigo-700"
+            className="mt-6 block w-full rounded-lg bg-brand-orange px-6 py-3 text-center font-semibold text-white transition hover:brightness-110"
           >
             Siparişi Tamamla
           </Link>

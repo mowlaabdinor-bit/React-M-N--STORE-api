@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Link } from 'react-router-dom'
 
 function SuccessModal({ order, onClose }) {
   // Escape tuşuyla kapat
@@ -30,9 +31,9 @@ function SuccessModal({ order, onClose }) {
           Siparişin alındı!
         </h2>
         <p className="mb-6 text-gray-600">
-          Teşekkürler {order.customer.fullName.split(' ')[0]}. Sipariş
-          bilgileri <strong>{order.customer.email}</strong> adresine
-          gönderilecek.
+          Teşekkürler {order.customer?.fullName ? order.customer.fullName.split(' ')[0] : 'Değerli Müşterimiz'}! Sipariş
+          detayları <strong>{order.customer?.email}</strong> adresine
+          gönderildi.
         </p>
 
         <dl className="mb-6 space-y-2 rounded-lg bg-gray-50 p-4 text-sm">
@@ -54,14 +55,21 @@ function SuccessModal({ order, onClose }) {
           </div>
         </dl>
 
-        <button
-          type="button"
-          onClick={onClose}
-          autoFocus
-          className="w-full rounded-lg bg-indigo-600 px-6 py-3 font-semibold text-white transition hover:bg-indigo-700"
-        >
-          Alışverişe devam et
-        </button>
+        <div className="flex flex-col gap-2">
+          <Link
+            to="/orders"
+            className="w-full rounded-lg bg-brand-orange px-6 py-3 font-semibold text-white transition hover:brightness-110"
+          >
+            Siparişlerime Git
+          </Link>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full rounded-lg border border-gray-300 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+          >
+            Alışverişe devam et
+          </button>
+        </div>
       </div>
     </div>
   )

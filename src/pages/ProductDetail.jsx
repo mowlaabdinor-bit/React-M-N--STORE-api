@@ -101,7 +101,7 @@ function ProductDetail() {
                   key={index}
                   onClick={() => setSelectedImage(imgUrl)}
                   className={`h-20 w-20 flex-shrink-0 rounded-lg border-2 bg-white p-1 transition ${
-                    selectedImage === imgUrl ? 'border-indigo-600' : 'border-gray-200 hover:border-gray-300'
+                    selectedImage === imgUrl ? 'border-brand-orange' : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
                   <img src={imgUrl} alt="" className="h-full w-full object-contain" />
@@ -113,7 +113,7 @@ function ProductDetail() {
 
         {/* Ürün Bilgileri ve Sepet Alanı */}
         <div className="flex flex-col justify-start">
-          <span className="text-sm font-semibold uppercase tracking-wide text-indigo-600">
+          <span className="text-sm font-semibold uppercase tracking-wide text-brand-orange">
             {category}
           </span>
           
@@ -146,7 +146,7 @@ function ProductDetail() {
               type="button"
               onClick={handleAddToCart}
               disabled={stock === 0 || reachedLimit}
-              className="mt-4 w-full rounded-lg bg-indigo-600 px-6 py-3 font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-gray-300 sm:w-auto"
+              className="mt-4 w-full rounded-lg bg-brand-orange px-6 py-3 font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:bg-gray-300 sm:w-auto"
             >
               {stock === 0
                 ? 'Stokta yok'
@@ -160,7 +160,7 @@ function ProductDetail() {
             {inCart > 0 && (
               <p className="mt-3 text-sm text-gray-500">
                 Sepetinde {inCart} adet var.{' '}
-                <Link to="/cart" className="font-medium text-indigo-600 hover:underline">
+                <Link to="/cart" className="font-medium text-brand-orange hover:underline">
                   Sepete git →
                 </Link>
               </p>
