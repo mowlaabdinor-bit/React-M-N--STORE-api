@@ -15,9 +15,35 @@ export async function getProducts({ limit = 30, skip = 0, signal } = {}) {
   return request(`/products?limit=${limit}&skip=${skip}`, { signal })
 }
 
+// GET /products/search?q=
+export async function searchProducts(query, { limit = 100, signal } = {}) {
+  return request(
+    `/products/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+    { signal },
+  )
+}
+
 // GET /products/{id}
 export async function getProductById(id, { signal } = {}) {
   return request(`/products/${id}`, { signal })
+}
+
+// GET /products/category-list
+export async function getCategoryList({ signal } = {}) {
+  const data = await request('/products/category-list', { signal })
+
+  return data.map((item) => {
+    if (typeof item === 'string') {
+      return {
+        slug: item,
+        name: item
+          .replace(/-/g, ' ')
+          .replace(/\b\w/g, (char) => char.toUpperCase()),
+      }
+    }
+
+    return { slug: item.slug, name: item.name }
+  })
 }
 
 // GET /products/categories

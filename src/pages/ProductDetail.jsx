@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getProductById } from '../api/productService'
 import { useCart } from '../context/CartContext'
+import { getDiscountInfo } from '../utils/pricing'
 import Loader from '../components/Loader'
 import FavoriteButton from '../components/FavoriteButton'
 
@@ -70,7 +71,21 @@ function ProductDetail() {
 
   if (!product) return null
 
-  const { title, description, price, rating, stock, category, thumbnail, images } = product
+  const {
+    title,
+    description,
+    price,
+    discountPercentage,
+    rating,
+    stock,
+    category,
+    thumbnail,
+    images,
+  } = product
+  const { hasDiscount, discountRate, originalPrice } = getDiscountInfo(
+    price,
+    discountPercentage,
+  )
   const gallery = [thumbnail, ...(images || [])]
   const inCart = getQuantity(product.id)
   const reachedLimit = inCart >= stock
@@ -87,7 +102,12 @@ function ProductDetail() {
       <div className="grid grid-cols-1 gap-12 lg:grid-cols-2">
         {/* Görsel Alanı */}
         <div className="flex flex-col gap-4">
-          <div className="flex h-96 items-center justify-center rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+          <div className="relative flex h-96 items-center justify-center rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            {hasDiscount && (
+              <span className="absolute left-4 top-4 rounded-lg bg-red-500 px-2.5 py-1 text-xs font-bold text-white shadow-sm">
+                -%{discountRate}
+              </span>
+            )}
             <img
               src={selectedImage || thumbnail}
               alt={title}
@@ -126,8 +146,20 @@ function ProductDetail() {
             />
           </div>
 
-          <div className="mt-3 flex items-center gap-4">
-            <span className="text-3xl font-extrabold text-gray-900">${price.toFixed(2)}</span>
+          <div className="mt-3 flex flex-wrap items-baseline gap-3">
+            <span className="text-3xl font-extrabold text-brand-navy">
+              ${price.toFixed(2)}
+            </span>
+            {hasDiscount && (
+              <span className="text-lg font-medium text-gray-400 line-through">
+                ${originalPrice.toFixed(2)}
+              </span>
+            )}
+            {hasDiscount && (
+              <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-bold text-red-600">
+                %{discountRate} İndirim
+              </span>
+            )}
             <span className="rounded-md bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700">
               ★ {rating.toFixed(1)}
             </span>

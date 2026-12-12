@@ -11,9 +11,6 @@ import { useCart } from '../context/CartContext'
 import { useFavorites } from '../context/FavoritesContext'
 import CategoryFilter from './CategoryFilter'
 import SearchBar from './SearchBar'
-import SortSelect, { SORT_OPTIONS } from './SortSelect'
-
-const VALID_SORTS = SORT_OPTIONS.map((o) => o.value)
 
 const linkClass =
   'relative inline-flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-white transition hover:bg-white/10 sm:px-3'
@@ -30,12 +27,10 @@ function Navbar() {
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // Arama ve sıralama sadece ana sayfada görünür
+  // Arama sadece ana sayfada görünür
   const isHome = location.pathname === '/'
 
   const searchTerm = isHome ? (searchParams.get('q') ?? '') : ''
-  const rawSort = isHome ? (searchParams.get('sort') ?? '') : ''
-  const sort = VALID_SORTS.includes(rawSort) ? rawSort : ''
   const selectedCategory = isHome ? (searchParams.get('category') ?? '') : ''
 
   const [categories, setCategories] = useState([])
@@ -218,22 +213,14 @@ function Navbar() {
         </div>
       </div>
 
-      {/* Arama + Sıralama (yalnızca ana sayfada) */}
+      {/* Arama (yalnızca ana sayfada) */}
       {isHome && (
         <div className="border-b border-gray-200 bg-white">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
-            <div className="sm:flex-1">
-              <SearchBar
-                value={searchTerm}
-                onChange={(value) => updateParam('q', value)}
-              />
-            </div>
-            <div className="sm:w-72">
-              <SortSelect
-                value={sort}
-                onChange={(value) => updateParam('sort', value)}
-              />
-            </div>
+          <div className="mx-auto max-w-7xl px-4 py-3">
+            <SearchBar
+              value={searchTerm}
+              onChange={(value) => updateParam('q', value)}
+            />
           </div>
         </div>
       )}

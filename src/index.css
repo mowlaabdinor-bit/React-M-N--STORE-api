@@ -4,3 +4,12 @@
   --color-brand-navy: #0a2540;
   --color-brand-orange: #ff7a00;
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
