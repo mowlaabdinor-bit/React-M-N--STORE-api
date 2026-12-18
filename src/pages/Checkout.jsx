@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { createOrder } from '../api/orderService'
 import FormField from '../components/FormField'
 import SuccessModal from '../components/SuccessModal'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
-import { readJSON, writeJSON } from '../utils/storage'
 import { initialCheckoutValues, validateCheckout } from '../utils/validators'
 
 function validateCard(values) {
@@ -127,12 +127,16 @@ function Checkout() {
     setSubmitting(true)
     await new Promise((resolve) => setTimeout(resolve, 1200))
 
-    const orderKey = user?.id ? `mini-store-orders-${user.id}` : 'mini-store-orders-guest'
+    const shippingCost = totalPrice >= 50 || totalItems >= 15 ? 0 : 4.99
+    const totalAmount = Number((totalPrice + shippingCost).toFixed(2))
+
     const newOrder = {
       id: `MS-${Date.now().toString().slice(-8)}`,
       date: new Date().toISOString(),
       itemCount: totalItems,
       total: totalPrice,
+      shippingCost,
+      totalAmount,
       status: 'Hazırlanıyor',
       paymentMethod: paymentMethod === 'card' ? 'Kredi / Banka Kartı' : 'Kapıda Ödeme',
       cardLastFour:
@@ -156,10 +160,9 @@ function Checkout() {
       },
     }
 
-    const prevOrders = readJSON(orderKey, [])
-    writeJSON(orderKey, [newOrder, ...prevOrders])
+    const savedOrder = await createOrder({ order: newOrder, user })
 
-    setOrder(newOrder)
+    setOrder(savedOrder)
     clearCart()
     setSubmitting(false)
   }

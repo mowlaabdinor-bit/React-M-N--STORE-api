@@ -9,6 +9,7 @@ import { getCategories } from '../api/productService'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import { useFavorites } from '../context/FavoritesContext'
+import { isAdminUser } from '../utils/admin'
 import CategoryFilter from './CategoryFilter'
 import SearchBar from './SearchBar'
 
@@ -20,7 +21,7 @@ const badgeClass =
 
 function Navbar() {
   const { totalItems } = useCart()
-  const { user, logout } = useAuth()
+  const { user, logout, openAuthModal } = useAuth()
   const { count: favoriteCount } = useFavorites()
 
   const navigate = useNavigate()
@@ -36,7 +37,9 @@ function Navbar() {
   const [categories, setCategories] = useState([])
   const [menuOpen, setMenuOpen] = useState(false)
 
-  const firstName = user?.name.split(' ')[0]
+  const displayName = user?.name || user?.email || 'Hesabım'
+  const userInitial = displayName.charAt(0).toUpperCase()
+  const showAdminButton = isAdminUser(user)
 
   // Kategorileri bir kez çek
   useEffect(() => {
@@ -120,9 +123,24 @@ function Navbar() {
 
             {user ? (
               <>
-                <span className="mr-1 hidden text-sm text-blue-100 lg:inline">
-                  Merhaba, {firstName}
-                </span>
+                <div
+                  title={user.email}
+                  className="mr-1 hidden items-center gap-2 rounded-lg bg-white/10 px-2.5 py-1 text-left lg:flex"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-orange text-xs font-bold text-white">
+                    {userInitial}
+                  </span>
+                  <div className="leading-tight">
+                    <span className="block max-w-[130px] truncate text-xs font-semibold text-white">
+                      {displayName}
+                    </span>
+                    {user.email && user.email !== displayName && (
+                      <span className="block max-w-[130px] truncate text-[10px] text-blue-200">
+                        {user.email}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
                 <Link
                   to="/orders"
@@ -147,8 +165,34 @@ function Navbar() {
                   )}
                 </Link>
 
-                <button type="button" onClick={logout} className={linkClass}>
-                  Çıkış
+                {showAdminButton && (
+                  <Link
+                    to="/admin"
+                    aria-label="Admin Panel"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand-orange/70 bg-brand-orange/15 px-2.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-brand-orange hover:text-white sm:px-3 sm:text-sm"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    </svg>
+                    <span className="hidden sm:inline">Admin Panel</span>
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  onClick={logout}
+                  className={`${linkClass} cursor-pointer`}
+                >
+                  Çıkış Yap
                 </button>
               </>
             ) : (
@@ -162,15 +206,20 @@ function Navbar() {
                   <span className="hidden sm:inline">Siparişlerim</span>
                 </Link>
 
-                <Link to="/login" className={linkClass}>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className={`${linkClass} cursor-pointer`}
+                >
                   Giriş Yap
-                </Link>
-                <Link
-                  to="/register"
-                  className="hidden rounded-lg bg-brand-orange px-3 py-2 text-sm font-semibold text-white transition hover:brightness-110 sm:inline-flex"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="hidden cursor-pointer rounded-lg bg-brand-orange px-3 py-2 text-sm font-semibold text-white transition hover:brightness-110 sm:inline-flex"
                 >
                   Kayıt Ol
-                </Link>
+                </button>
               </>
             )}
 

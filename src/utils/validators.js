@@ -87,7 +87,7 @@ export function validateLogin(values) {
   return errors
 }
 
-export function validateRegister(values) {
+export function validateRegister(values, { requireConfirm = true } = {}) {
   const errors = validateLogin(values)
 
   const name = values.name.trim()
@@ -98,10 +98,12 @@ export function validateRegister(values) {
     errors.password = 'Şifre en az 6 karakter olmalıdır.'
   }
 
-  if (!values.confirmPassword) {
-    errors.confirmPassword = 'Şifre tekrarı boş bırakılamaz.'
-  } else if (values.confirmPassword !== values.password) {
-    errors.confirmPassword = 'Şifreler eşleşmiyor.'
+  if (requireConfirm) {
+    if (!values.confirmPassword) {
+      errors.confirmPassword = 'Şifre tekrarı boş bırakılamaz.'
+    } else if (values.confirmPassword !== values.password) {
+      errors.confirmPassword = 'Şifreler eşleşmiyor.'
+    }
   }
 
   return errors

@@ -2,25 +2,26 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react'
-import { readJSON, removeKey, writeJSON } from '../utils/storage'
+import {
+  getInitialUser,
+  signInUser,
+  signOutUser,
+  signUpUser,
+  subscribeAuthChanges,
+} from '../api/authService'
+import { isSupabaseConfigured } from '../lib/supabaseClient'
+import { readJSON } from '../utils/storage'
 
-const USERS_KEY = 'mini-store-users'
 const SESSION_KEY = 'mini-store-session'
 
 const AuthContext = createContext(null)
 
-async function hashPassword(password) {
-  const data = new TextEncoder().encode(password)
-  const buffer = await crypto.subtle.digest('SHA-256', data)
-  return Array.from(new Uint8Array(buffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
-function loadSession() {
+function loadSyncLocalSession() {
+  if (isSupabaseConfigured) return null
   const session = readJSON(SESSION_KEY, null)
   return session &&
     typeof session.id === 'string' &&
@@ -29,77 +30,98 @@ function loadSession() {
     : null
 }
 
-function loadUsers() {
-  const users = readJSON(USERS_KEY, [])
-  return Array.isArray(users) ? users : []
-}
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(loadSession)
+  const [user, setUser] = useState(loadSyncLocalSession)
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalTab, setAuthModalTab] = useState('login')
 
-  const startSession = useCallback((account) => {
-    const session = { id: account.id, name: account.name, email: account.email }
-    writeJSON(SESSION_KEY, session)
-    setUser(session)
+  useEffect(() => {
+    if (!isSupabaseConfigured) return undefined
+
+    let active = true
+
+    getInitialUser()
+      .then((initialUser) => {
+        if (active) {
+          setUser(initialUser)
+          setAuthReady(true)
+        }
+      })
+      .catch(() => {
+        if (active) setAuthReady(true)
+      })
+
+    const unsubscribe = subscribeAuthChanges((nextUser) => {
+      if (active) {
+        setUser(nextUser)
+        setAuthReady(true)
+      }
+    })
+
+    return () => {
+      active = false
+      unsubscribe()
+    }
   }, [])
 
-  const register = useCallback(
-    async ({ name, email, password }) => {
-      const passwordHash = await hashPassword(password)
-      const normalizedEmail = email.trim().toLowerCase()
+  const register = useCallback(async ({ name, email, password }) => {
+    const result = await signUpUser({ name, email, password })
+    if (result.user) {
+      setUser(result.user)
+    }
+    return result
+  }, [])
 
-      // Okuma ve yazma aynı senkron blokta: hash beklerken araya giren yazma kaybolmaz
-      const users = loadUsers()
-      if (users.some((u) => u.email === normalizedEmail)) {
-        throw new Error('Bu e-posta ile kayıtlı bir hesap zaten var.')
-      }
+  const login = useCallback(async ({ email, password }) => {
+    const sessionUser = await signInUser({ email, password })
+    setUser(sessionUser)
+    return sessionUser
+  }, [])
 
-      const account = {
-        id: crypto.randomUUID(),
-        name: name.trim(),
-        email: normalizedEmail,
-        passwordHash,
-      }
-
-      if (!writeJSON(USERS_KEY, [...users, account])) {
-        throw new Error('Kayıt oluşturulamadı: tarayıcı depolaması kullanılamıyor.')
-      }
-
-      startSession(account)
-    },
-    [startSession],
-  )
-
-  const login = useCallback(
-    async ({ email, password }) => {
-      const passwordHash = await hashPassword(password)
-      const normalizedEmail = email.trim().toLowerCase()
-
-      const account = loadUsers().find(
-        (u) => u.email === normalizedEmail && u.passwordHash === passwordHash,
-      )
-
-      // Hangi alanın yanlış olduğunu belli etmeyen tek mesaj
-      if (!account) throw new Error('E-posta veya şifre hatalı.')
-
-      startSession(account)
-    },
-    [startSession],
-  )
-
-  const logout = useCallback(() => {
-    removeKey(SESSION_KEY)
+  const logout = useCallback(async () => {
+    await signOutUser()
     setUser(null)
   }, [])
 
+  const openAuthModal = useCallback((tab = 'login') => {
+    setAuthModalTab(tab === 'register' ? 'register' : 'login')
+    setAuthModalOpen(true)
+  }, [])
+
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false)
+  }, [])
+
   const value = useMemo(
-    () => ({ user, login, register, logout }),
-    [user, login, register, logout],
+    () => ({
+      user,
+      authReady,
+      login,
+      register,
+      logout,
+      authModalOpen,
+      authModalTab,
+      openAuthModal,
+      closeAuthModal,
+    }),
+    [
+      user,
+      authReady,
+      login,
+      register,
+      logout,
+      authModalOpen,
+      authModalTab,
+      openAuthModal,
+      closeAuthModal,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext)
   if (!context) {

@@ -1,6 +1,9 @@
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
+import AuthModal from './components/AuthModal'
+import Footer from './components/Footer'
 import Navbar from './components/Navbar'
 import RequireAuth from './components/RequireAuth'
+import Admin from './pages/Admin'
 import Auth from './pages/Auth'
 import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
@@ -44,38 +47,44 @@ function NotFound() {
 function App() {
   return (
     <BrowserRouter>
-      <div className="min-h-screen bg-slate-100">
+      <div className="flex min-h-screen flex-col bg-slate-100">
         <Navbar />
 
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <>
-                <HeroBanner />
-                <Home />
-              </>
-            }
-          />
-          <Route path="/product/:id" element={<ProductDetail />} />
-          <Route path="/cart" element={<Cart />} />
-          <Route path="/checkout" element={<Checkout />} />
-          <Route path="/orders" element={<Orders />} />
-          <Route path="/login" element={<Auth key="login" mode="login" />} />
-          <Route
-            path="/register"
-            element={<Auth key="register" mode="register" />}
-          />
-          <Route
-            path="/favorites"
-            element={
-              <RequireAuth>
-                <Favorites />
-              </RequireAuth>
-            }
-          />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <div className="flex-1">
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <>
+                  <HeroBanner />
+                  <Home />
+                </>
+              }
+            />
+            <Route path="/product/:id" element={<ProductDetail />} />
+            <Route path="/cart" element={<Cart />} />
+            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/orders" element={<Orders />} />
+            <Route path="/admin" element={<Admin />} />
+            <Route path="/login" element={<Auth key="login" mode="login" />} />
+            <Route
+              path="/register"
+              element={<Auth key="register" mode="register" />}
+            />
+            <Route
+              path="/favorites"
+              element={
+                <RequireAuth>
+                  <Favorites />
+                </RequireAuth>
+              }
+            />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </div>
+
+        <Footer />
+        <AuthModal />
       </div>
     </BrowserRouter>
   )

@@ -35,6 +35,7 @@ function Home() {
 
   const [categories, setCategories] = useState([])
   const [products, setProducts] = useState([])
+  const [totalCount, setTotalCount] = useState(null)
   const [debouncedQuery, setDebouncedQuery] = useState(trimmedQuery)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -79,15 +80,22 @@ function Home() {
             signal: controller.signal,
           })
         } else {
-          data = await getProducts({ limit: 100, signal: controller.signal })
+          data = await getProducts({ limit: 1000, signal: controller.signal })
         }
 
-        const list =
-          debouncedQuery && selectedCategory
-            ? data.products.filter((p) => p.category === selectedCategory)
-            : data.products
+        const isCombinedFilter = Boolean(debouncedQuery && selectedCategory)
+        const list = isCombinedFilter
+          ? data.products.filter((p) => p.category === selectedCategory)
+          : data.products
 
         setProducts(list)
+        setTotalCount(
+          isCombinedFilter
+            ? list.length
+            : typeof data.total === 'number'
+              ? data.total
+              : list.length,
+        )
       } catch (err) {
         if (err.name !== 'AbortError') {
           setError(err.message)
@@ -224,9 +232,12 @@ function Home() {
         ) : (
           <>
             <p className="mb-4 text-sm text-gray-500">
-              {visibleProducts.length} ürün listeleniyor
+              {totalCount ?? visibleProducts.length} ürün listeleniyor
             </p>
-            <ProductList products={visibleProducts} />
+            <ProductList
+              products={visibleProducts}
+              gridClassName="grid grid-cols-2 gap-2.5 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-5"
+            />
           </>
         )
       )}

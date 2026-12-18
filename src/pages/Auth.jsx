@@ -25,6 +25,7 @@ function Auth({ mode }) {
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
+  const [infoMessage, setInfoMessage] = useState('')
 
   const errors = isRegister ? validateRegister(values) : validateLogin(values)
   const errorFor = (name) => (touched[name] || submitted ? errors[name] : '')
@@ -33,6 +34,7 @@ function Auth({ mode }) {
     const { name, value } = e.target
     setValues((prev) => ({ ...prev, [name]: value }))
     setFormError('')
+    setInfoMessage('')
   }
 
   const handleBlur = (e) => {
@@ -45,6 +47,8 @@ function Auth({ mode }) {
     if (submitting) return
 
     setSubmitted(true)
+    setFormError('')
+    setInfoMessage('')
 
     const errorKeys = Object.keys(errors)
     if (errorKeys.length > 0) {
@@ -54,8 +58,15 @@ function Auth({ mode }) {
 
     setSubmitting(true)
     try {
-      if (isRegister) await register(values)
-      else await login(values)
+      if (isRegister) {
+        const result = await register(values)
+        if (result?.needsEmailConfirmation) {
+          setInfoMessage(result.message)
+          setSubmitting(false)
+        }
+      } else {
+        await login(values)
+      }
       // Başarılıysa user dolar ve aşağıdaki <Navigate> devreye girer
     } catch (err) {
       setFormError(err.message)
@@ -130,6 +141,12 @@ function Auth({ mode }) {
           {formError && (
             <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
               {formError}
+            </p>
+          )}
+
+          {infoMessage && (
+            <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">
+              {infoMessage}
             </p>
           )}
 
