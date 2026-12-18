@@ -146,7 +146,7 @@ function Orders() {
     }))
   }
 
-  const handleCancelItem = async (orderId, itemId) => {
+  const handleCancelItem = async (orderId, itemIndex) => {
     const confirmed = window.confirm(
       'Bu ürünü siparişinizden iptal etmek istediğinize emin misiniz?',
     )
@@ -156,8 +156,8 @@ function Orders() {
     if (!targetOrder) return
 
     const updater = (ord) => {
-      const updatedItems = (ord.items || []).map((item) =>
-        item.id === itemId ? { ...item, isCancelled: true } : item,
+      const updatedItems = (ord.items || []).map((item, idx) =>
+        idx === itemIndex ? { ...item, isCancelled: true } : item,
       )
 
       const activeItems = updatedItems.filter((i) => !i.isCancelled)
@@ -478,13 +478,13 @@ function Orders() {
                         Sipariş Edilen Ürünler
                       </h3>
                       <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100 bg-gray-50/40 p-2">
-                        {order.items?.map((item) => {
+                        {order.items?.map((item, idx) => {
                           const isItemCancelled = !!item.isCancelled
                           const lineTotal = item.price * item.quantity
 
                           return (
                             <li
-                              key={item.id}
+                              key={`${item.id}-${item.variant || 'default'}-${idx}`}
                               className={`flex flex-col gap-3 p-2.5 transition sm:flex-row sm:items-center sm:justify-between ${
                                 isItemCancelled
                                   ? 'rounded-lg bg-red-50/40 opacity-75'
@@ -504,16 +504,26 @@ function Orders() {
                                 </Link>
 
                                 <div>
-                                  <Link
-                                    to={`/product/${item.id}`}
-                                    className={`font-medium ${
-                                      isItemCancelled
-                                        ? 'text-gray-500 line-through'
-                                        : 'text-gray-800 hover:text-brand-orange'
-                                    }`}
-                                  >
-                                    {item.title}
-                                  </Link>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Link
+                                      to={`/product/${item.id}`}
+                                      className={`font-medium ${
+                                        isItemCancelled
+                                          ? 'text-gray-500 line-through'
+                                          : 'text-gray-800 hover:text-brand-orange'
+                                      }`}
+                                    >
+                                      {item.title}
+                                    </Link>
+                                    {item.variant && (
+                                      <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-brand-navy">
+                                        {item.variantLabel
+                                          ? `${item.variantLabel}: `
+                                          : ''}
+                                        {item.variant}
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-xs text-gray-500">
                                     {item.quantity} adet × $
                                     {Number(item.price).toFixed(2)}
@@ -540,7 +550,7 @@ function Orders() {
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      handleCancelItem(order.id, item.id)
+                                      handleCancelItem(order.id, idx)
                                     }
                                     className="cursor-pointer rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:border-red-300 hover:bg-red-50"
                                   >

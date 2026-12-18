@@ -50,7 +50,7 @@ function SuccessModal({ order, onClose }) {
           <div className="flex justify-between">
             <dt className="text-gray-500">Toplam</dt>
             <dd className="font-semibold text-gray-800">
-              ${order.total.toFixed(2)}
+              ${Number(order.totalAmount ?? order.total ?? 0).toFixed(2)}
             </dd>
           </div>
         </dl>

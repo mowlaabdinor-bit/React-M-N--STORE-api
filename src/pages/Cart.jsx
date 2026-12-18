@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom'
 import { useCart } from '../context/CartContext'
-
-const FREE_SHIPPING_THRESHOLD = 50
-const FREE_SHIPPING_ITEM_COUNT = 15
-const STANDARD_SHIPPING_FEE = 4.99
+import {
+  FREE_SHIPPING_UNDER_LIMIT,
+  STANDARD_SHIPPING_FEE,
+  calculateShippingCost,
+} from '../utils/pricing'
+import { getCategoryVariantConfig } from '../utils/variants'
 
 function Cart() {
   const {
@@ -12,22 +14,15 @@ function Cart() {
     totalPrice,
     increaseQuantity,
     decreaseQuantity,
+    updateItemVariant,
     removeFromCart,
     clearCart,
+    getQuantity,
   } = useCart()
 
   const subtotal = totalPrice
-  const hasFreeShipping =
-    subtotal >= FREE_SHIPPING_THRESHOLD ||
-    totalItems >= FREE_SHIPPING_ITEM_COUNT
-  const remainingForFreeShipping = Math.max(
-    0,
-    FREE_SHIPPING_THRESHOLD - subtotal,
-  )
-  const shippingProgress = hasFreeShipping
-    ? 100
-    : Math.min(100, Math.max(0, (subtotal / FREE_SHIPPING_THRESHOLD) * 100))
-  const shippingCost = hasFreeShipping ? 0 : STANDARD_SHIPPING_FEE
+  const shippingCost = calculateShippingCost(subtotal)
+  const hasFreeShipping = shippingCost === 0
   const grandTotal = subtotal + shippingCost
 
   if (items.length === 0) {
@@ -73,81 +68,117 @@ function Cart() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Ürün listesi */}
         <ul className="space-y-4 lg:col-span-2">
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className="flex gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
-            >
-              <Link
-                to={`/product/${item.id}`}
-                className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg bg-gray-50"
+          {items.map((item) => {
+            const itemKey = item.cartKey || item.id
+            const variantConfig = getCategoryVariantConfig(
+              item.category,
+              item.title,
+            )
+            const totalForProduct = getQuantity(item.id)
+            const reachedStockLimit = totalForProduct >= item.stock
+
+            return (
+              <li
+                key={itemKey}
+                className="flex gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
               >
-                <img
-                  src={item.thumbnail}
-                  alt={item.title}
-                  className="h-full w-full object-contain"
-                />
-              </Link>
+                <Link
+                  to={`/product/${item.id}`}
+                  className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg bg-gray-50"
+                >
+                  <img
+                    src={item.thumbnail}
+                    alt={item.title}
+                    className="h-full w-full object-contain"
+                  />
+                </Link>
 
-              <div className="flex flex-1 flex-col gap-2">
-                <div className="flex items-start justify-between gap-2">
-                  <Link
-                    to={`/product/${item.id}`}
-                    className="font-semibold text-gray-800 hover:text-brand-orange"
-                  >
-                    {item.title}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => removeFromCart(item.id)}
-                    aria-label={`${item.title} ürününü sepetten çıkar`}
-                    className="text-gray-400 hover:text-red-600"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <p className="text-sm text-gray-500">
-                  Birim fiyat: ${item.price.toFixed(2)}
-                </p>
-
-                <div className="mt-auto flex items-center justify-between">
-                  <div className="flex items-center rounded-lg border border-gray-300">
+                <div className="flex flex-1 flex-col gap-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      to={`/product/${item.id}`}
+                      className="font-semibold text-gray-800 hover:text-brand-orange"
+                    >
+                      {item.title}
+                    </Link>
                     <button
                       type="button"
-                      onClick={() => decreaseQuantity(item.id)}
-                      aria-label="Adedi azalt"
-                      className="px-3 py-1 text-lg text-gray-700 hover:bg-gray-100"
+                      onClick={() => removeFromCart(itemKey)}
+                      aria-label={`${item.title} ürününü sepetten çıkar`}
+                      className="cursor-pointer text-gray-400 hover:text-red-600"
                     >
-                      −
-                    </button>
-                    <span className="min-w-8 text-center text-sm font-medium">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => increaseQuantity(item.id)}
-                      disabled={item.quantity >= item.stock}
-                      aria-label="Adedi artır"
-                      className="px-3 py-1 text-lg text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent"
-                    >
-                      +
+                      ✕
                     </button>
                   </div>
 
-                  <span className="text-lg font-bold text-gray-900">
-                    ${(item.price * item.quantity).toFixed(2)}
-                  </span>
-                </div>
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-gray-500">
+                    <span>Birim fiyat: ${item.price.toFixed(2)}</span>
 
-                {item.quantity >= item.stock && (
-                  <p className="text-xs text-amber-600">
-                    Stok sınırına ulaştın ({item.stock} adet)
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
+                    {variantConfig.type !== 'unit' ? (
+                      <label className="inline-flex items-center gap-1.5 font-medium text-gray-700">
+                        <span>{variantConfig.label}:</span>
+                        <select
+                          aria-label={`${item.title} ${variantConfig.label} seçimi`}
+                          value={item.variant || variantConfig.defaultValue}
+                          onChange={(e) =>
+                            updateItemVariant(itemKey, e.target.value)
+                          }
+                          className="cursor-pointer rounded-md border border-gray-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-brand-navy focus:border-brand-orange focus:outline-none"
+                        >
+                          {variantConfig.options.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      item.variant && (
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-gray-700">
+                          {item.variantLabel || 'Birim'}: {item.variant}
+                        </span>
+                      )
+                    )}
+                  </div>
+
+                  <div className="mt-auto flex items-center justify-between">
+                    <div className="flex items-center rounded-lg border border-gray-300">
+                      <button
+                        type="button"
+                        onClick={() => decreaseQuantity(itemKey)}
+                        aria-label="Adedi azalt"
+                        className="cursor-pointer px-3 py-1 text-lg text-gray-700 hover:bg-gray-100"
+                      >
+                        −
+                      </button>
+                      <span className="min-w-8 text-center text-sm font-medium">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => increaseQuantity(itemKey)}
+                        disabled={reachedStockLimit}
+                        aria-label="Adedi artır"
+                        className="cursor-pointer px-3 py-1 text-lg text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <span className="text-lg font-bold text-gray-900">
+                      ${(item.price * item.quantity).toFixed(2)}
+                    </span>
+                  </div>
+
+                  {reachedStockLimit && (
+                    <p className="text-xs text-amber-600">
+                      Stok sınırına ulaştın ({item.stock} adet)
+                    </p>
+                  )}
+                </div>
+              </li>
+            )
+          })}
         </ul>
 
         {/* Özet */}
@@ -156,12 +187,12 @@ function Cart() {
             Sipariş Özeti
           </h2>
 
-          {/* Ücretsiz Kargo Eşiği ve İlerleme Göstergesi */}
+          {/* Kargo Kuralı Bilgilendirmesi ($20 Altı Ücretsiz) */}
           <div
             className={`mb-5 rounded-xl border p-3.5 ${
               hasFreeShipping
                 ? 'border-emerald-200 bg-emerald-50/70'
-                : 'border-brand-orange/25 bg-brand-orange/5'
+                : 'border-slate-200 bg-slate-50'
             }`}
           >
             <p
@@ -169,39 +200,15 @@ function Cart() {
                 hasFreeShipping ? 'text-emerald-700' : 'text-brand-navy'
               }`}
             >
-              {hasFreeShipping ? (
-                '✓ Ücretsiz kargo hakkı kazandınız!'
-              ) : (
-                <>
-                  Ücretsiz kargoya kalan tutar:{' '}
-                  <span className="text-brand-orange">
-                    ${remainingForFreeShipping.toFixed(2)}
-                  </span>
-                </>
-              )}
+              {hasFreeShipping
+                ? `✓ $${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} altı siparişlerde kargo ücretsiz!`
+                : `$${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} ve üzeri siparişlerde sabit kargo uygulanır`}
             </p>
-            {!hasFreeShipping && (
-              <p className="mt-1 text-[11px] text-gray-500">
-                ${FREE_SHIPPING_THRESHOLD.toFixed(2)} ve üzeri ya da{' '}
-                {FREE_SHIPPING_ITEM_COUNT}+ ürün siparişlerinde kargo ücretsizdir.
-              </p>
-            )}
-
-            <div
-              role="progressbar"
-              aria-label="Ücretsiz kargo ilerleme durumu"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(shippingProgress)}
-              className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-gray-200"
-            >
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  hasFreeShipping ? 'bg-emerald-500' : 'bg-brand-orange'
-                }`}
-                style={{ width: `${shippingProgress}%` }}
-              />
-            </div>
+            <p className="mt-1 text-[11px] text-gray-500">
+              {hasFreeShipping
+                ? `Sepet tutarınız $${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} altında olduğu için kargo ücreti $0.00 olarak hesaplandı.`
+                : `$${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} altındaki siparişler ücretsiz, $${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} ve üzeri siparişler $${STANDARD_SHIPPING_FEE.toFixed(2)} sabit kargo ücretlidir.`}
+            </p>
           </div>
 
           <dl className="space-y-2.5 text-sm text-gray-600">
@@ -224,7 +231,7 @@ function Cart() {
                     : 'font-medium text-gray-900'
                 }
               >
-                {hasFreeShipping ? 'Ücretsiz' : `$${shippingCost.toFixed(2)}`}
+                {hasFreeShipping ? 'Ücretsiz ($0.00)' : `$${shippingCost.toFixed(2)}`}
               </dd>
             </div>
           </dl>

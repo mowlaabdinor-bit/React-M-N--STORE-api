@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  FREE_SHIPPING_UNDER_LIMIT,
+  STANDARD_SHIPPING_FEE,
+} from '../utils/pricing'
+
+const SUPPORT_EMAIL = 'destek@somminimall.com'
 
 const SUPPORT_TOPICS = {
   faq: {
@@ -27,8 +33,7 @@ const SUPPORT_TOPICS = {
     items: [
       {
         heading: 'Ücretsiz Kargo Koşulları',
-        detail:
-          '$50.00 ve üzeri siparişlerde veya toplam 15 adet ve üzeri ürün içeren sepetlerde kargo tamamen ücretsizdir. Altındaki siparişlerde tek seferlik $4.99 standart kargo ücreti uygulanır.',
+        detail: `$${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} altındaki tüm siparişlerde kargo tamamen ücretsizdir. $${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} ve üzeri siparişlerde ise tek seferlik $${STANDARD_SHIPPING_FEE.toFixed(2)} sabit kargo ücreti uygulanır.`,
       },
       {
         heading: 'Teslimat Süresi',
@@ -63,6 +68,14 @@ const navLinkClass =
 
 function Footer() {
   const [activeTopic, setActiveTopic] = useState(null)
+  const [copiedEmail, setCopiedEmail] = useState(false)
+  const copyTimerRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!activeTopic) return
@@ -79,6 +92,29 @@ function Footer() {
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleCopyEmail = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(SUPPORT_EMAIL)
+      } else {
+        const tempInput = document.createElement('input')
+        tempInput.value = SUPPORT_EMAIL
+        document.body.appendChild(tempInput)
+        tempInput.select()
+        document.execCommand('copy')
+        document.body.removeChild(tempInput)
+      }
+
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      setCopiedEmail(true)
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedEmail(false)
+      }, 2000)
+    } catch (err) {
+      console.error('E-posta kopyalanamadı:', err)
+    }
   }
 
   const modalContent = activeTopic ? SUPPORT_TOPICS[activeTopic] : null
@@ -181,13 +217,21 @@ function Footer() {
                     İletişim
                   </button>
                 </li>
-                <li>
+                <li className="flex flex-wrap items-center gap-2">
                   <a
-                    href="mailto:destek@somminimall.com"
+                    href={`mailto:${SUPPORT_EMAIL}`}
                     className={`${navLinkClass} font-medium text-blue-100`}
                   >
-                    destek@somminimall.com
+                    {SUPPORT_EMAIL}
                   </a>
+                  <button
+                    type="button"
+                    onClick={handleCopyEmail}
+                    aria-label="Destek e-posta adresini kopyala"
+                    className="cursor-pointer rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white transition hover:border-brand-orange/60 hover:bg-brand-orange/20"
+                  >
+                    {copiedEmail ? 'Kopyalandı ✓' : 'Kopyala'}
+                  </button>
                 </li>
                 <li className="pt-0.5 text-xs text-slate-400">
                   Destek Saatleri: Hafta içi 09:00 – 18:00
@@ -199,6 +243,14 @@ function Footer() {
           {/* Alt Telif ve Durum Satırı */}
           <div className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-white/10 pt-6 text-center text-xs text-slate-400 sm:flex-row sm:text-left">
             <p>© 2026 Som Mini Mall. Tüm hakları saklıdır.</p>
+            <a
+              href="https://mowlatech.site"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-slate-300 transition-colors hover:text-brand-orange hover:underline"
+            >
+              Geliştirici: Mowlid Abdinor — mowlatech.site
+            </a>
             <p className="font-medium text-slate-300">
               Güvenli Alışveriş • Hızlı Sipariş
             </p>
@@ -253,12 +305,21 @@ function Footer() {
               ))}
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3">
-                <a
-                  href="mailto:destek@somminimall.com"
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-orange hover:underline"
-                >
-                  destek@somminimall.com
-                </a>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}`}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-orange hover:underline"
+                  >
+                    {SUPPORT_EMAIL}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleCopyEmail}
+                    className="cursor-pointer rounded-md border border-gray-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-brand-navy transition hover:bg-slate-100"
+                  >
+                    {copiedEmail ? 'Kopyalandı ✓' : 'Kopyala'}
+                  </button>
+                </div>
 
                 <button
                   type="button"

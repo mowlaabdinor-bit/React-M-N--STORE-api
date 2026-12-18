@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { buildCartKey, resolveVariantSelection } from '../utils/variants'
 
 const STORAGE_KEY = 'mini-store-cart'
 
@@ -22,15 +23,21 @@ function loadCart() {
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
 
-    // Bozuk kayıtları ele
-    return parsed.filter(
-      (item) =>
-        item &&
-        typeof item.id === 'number' &&
-        typeof item.price === 'number' &&
-        Number.isInteger(item.quantity) &&
-        item.quantity > 0,
-    )
+    // Bozuk kayıtları ele ve eski sepet öğelerini normalize et
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item.id === 'number' &&
+          typeof item.price === 'number' &&
+          Number.isInteger(item.quantity) &&
+          item.quantity > 0,
+      )
+      .map((item) => ({
+        ...item,
+        basePrice: Number(item.basePrice ?? item.price),
+        cartKey: item.cartKey || buildCartKey(item.id, item.variant),
+      }))
   } catch {
     return []
   }
@@ -45,18 +52,36 @@ function saveCart(items) {
   }
 }
 
+function getTotalProductQty(items, productId) {
+  return items
+    .filter((item) => item.id === productId)
+    .reduce((sum, item) => sum + item.quantity, 0)
+}
+
+function matchesItemKey(item, keyOrId) {
+  return item.cartKey === keyOrId || item.id === keyOrId
+}
+
 function cartReducer(state, action) {
   switch (action.type) {
     case 'ADD': {
-      const { product, quantity } = action.payload
-      const existing = state.find((item) => item.id === product.id)
+      const { product, quantity, variantValue } = action.payload
+      const resolved = resolveVariantSelection(product, variantValue)
+      const cartKey = buildCartKey(product.id, resolved.variant)
+      const currentProductQty = getTotalProductQty(state, product.id)
+      const availableToAdd = Math.max(0, product.stock - currentProductQty)
+      const qtyToAdd = Math.min(quantity, availableToAdd)
+
+      if (qtyToAdd <= 0) return state
+
+      const existing = state.find((item) => item.cartKey === cartKey)
 
       if (existing) {
         return state.map((item) =>
-          item.id === product.id
+          item.cartKey === cartKey
             ? {
                 ...item,
-                quantity: Math.min(item.quantity + quantity, item.stock),
+                quantity: item.quantity + qtyToAdd,
               }
             : item,
         )
@@ -65,39 +90,94 @@ function cartReducer(state, action) {
       return [
         ...state,
         {
+          cartKey,
           id: product.id,
           title: product.title,
-          price: product.price,
+          category: product.category || '',
+          basePrice: resolved.basePrice,
+          price: resolved.unitPrice,
+          variant: resolved.variant,
+          variantLabel: resolved.variantLabel,
           thumbnail: product.thumbnail,
           stock: product.stock,
-          quantity: Math.min(quantity, product.stock),
+          quantity: qtyToAdd,
         },
       ]
     }
 
-    case 'INCREASE':
+    case 'INCREASE': {
+      const target = state.find((item) => matchesItemKey(item, action.payload))
+      if (!target) return state
+      const totalForProduct = getTotalProductQty(state, target.id)
+      if (totalForProduct >= target.stock) return state
+
       return state.map((item) =>
-        item.id === action.payload && item.quantity < item.stock
+        matchesItemKey(item, action.payload)
           ? { ...item, quantity: item.quantity + 1 }
           : item,
       )
+    }
 
     case 'DECREASE':
       // Adet 1'in altına düşerse ürün sepetten çıkar
       return state
         .map((item) =>
-          item.id === action.payload
+          matchesItemKey(item, action.payload)
             ? { ...item, quantity: item.quantity - 1 }
             : item,
         )
         .filter((item) => item.quantity > 0)
 
+    case 'UPDATE_VARIANT': {
+      const { cartKey, nextVariant } = action.payload
+      const target = state.find((item) => matchesItemKey(item, cartKey))
+      if (!target) return state
+
+      const resolved = resolveVariantSelection(
+        {
+          title: target.title,
+          category: target.category,
+          price: target.basePrice ?? target.price,
+          basePrice: target.basePrice ?? target.price,
+        },
+        nextVariant,
+      )
+      const nextKey = buildCartKey(target.id, resolved.variant)
+      if (nextKey === target.cartKey) return state
+
+      const duplicate = state.find((item) => item.cartKey === nextKey)
+      if (duplicate) {
+        return state
+          .map((item) =>
+            item.cartKey === nextKey
+              ? {
+                  ...item,
+                  quantity: item.quantity + target.quantity,
+                }
+              : item,
+          )
+          .filter((item) => item.cartKey !== target.cartKey)
+      }
+
+      return state.map((item) =>
+        item.cartKey === target.cartKey
+          ? {
+              ...item,
+              cartKey: nextKey,
+              variant: resolved.variant,
+              variantLabel: resolved.variantLabel,
+              price: resolved.unitPrice,
+            }
+          : item,
+      )
+    }
+
     case 'REMOVE':
-      return state.filter((item) => item.id !== action.payload)
+      return state.filter((item) => !matchesItemKey(item, action.payload))
 
     case 'REPLACE':
       return action.payload
-      
+
     case 'CLEAR':
       return []
 
@@ -156,16 +236,26 @@ export function CartProvider({ children }) {
       totalItems,
       totalPrice,
       showToast,
-      addToCart: (product, quantity = 1) => {
-        dispatch({ type: 'ADD', payload: { product, quantity } })
+      addToCart: (product, quantity = 1, variantValue = null) => {
+        dispatch({
+          type: 'ADD',
+          payload: { product, quantity, variantValue },
+        })
         showToast('Ürün sepete eklendi ✓')
       },
-      increaseQuantity: (id) => dispatch({ type: 'INCREASE', payload: id }),
-      decreaseQuantity: (id) => dispatch({ type: 'DECREASE', payload: id }),
-      removeFromCart: (id) => dispatch({ type: 'REMOVE', payload: id }),
+      increaseQuantity: (cartKey) =>
+        dispatch({ type: 'INCREASE', payload: cartKey }),
+      decreaseQuantity: (cartKey) =>
+        dispatch({ type: 'DECREASE', payload: cartKey }),
+      updateItemVariant: (cartKey, nextVariant) =>
+        dispatch({
+          type: 'UPDATE_VARIANT',
+          payload: { cartKey, nextVariant },
+        }),
+      removeFromCart: (cartKey) =>
+        dispatch({ type: 'REMOVE', payload: cartKey }),
       clearCart: () => dispatch({ type: 'CLEAR' }),
-      getQuantity: (id) =>
-        items.find((item) => item.id === id)?.quantity ?? 0,
+      getQuantity: (productId) => getTotalProductQty(items, productId),
     }
   }, [items, showToast])
 

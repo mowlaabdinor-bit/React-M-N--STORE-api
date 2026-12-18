@@ -14,9 +14,40 @@ import {
   updateProduct,
   uploadProductImage,
 } from '../api/productService'
+import {
+  answerProductQuestion,
+  getAllProductQuestions,
+} from '../api/questionService'
 import Loader from '../components/Loader'
 import { useAuth } from '../context/AuthContext'
 import { isAdminUser } from '../utils/admin'
+
+const LOCAL_PATH_RE = /^([a-zA-Z]:[\\/]|\\\\|file:\/\/)/i
+
+function isValidHttpsUrl(value) {
+  const trimmed = String(value ?? '').trim()
+  if (!trimmed || LOCAL_PATH_RE.test(trimmed)) return false
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
+function isValidWebImageUrl(value) {
+  const trimmed = String(value ?? '').trim()
+  if (!trimmed || LOCAL_PATH_RE.test(trimmed)) return false
+  try {
+    const parsed = new URL(trimmed)
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      Boolean(parsed.hostname)
+    )
+  } catch {
+    return false
+  }
+}
 
 const INITIAL_FORM = {
   title: '',
@@ -89,6 +120,8 @@ function AdminDashboard({ user }) {
   const [products, setProducts] = useState([])
   const [productTotal, setProductTotal] = useState(0)
   const [orders, setOrders] = useState([])
+  const [questions, setQuestions] = useState([])
+  const [questionsError, setQuestionsError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [banner, setBanner] = useState(null)
@@ -102,6 +135,12 @@ function AdminDashboard({ user }) {
   const [orderSearch, setOrderSearch] = useState('')
   const [orderStatusFilter, setOrderStatusFilter] = useState('')
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
+
+  // Soru-Cevap filtreleme ve yanıtlama
+  const [questionSearch, setQuestionSearch] = useState('')
+  const [questionStatusFilter, setQuestionStatusFilter] = useState('all')
+  const [answerDrafts, setAnswerDrafts] = useState({})
+  const [savingQuestionId, setSavingQuestionId] = useState(null)
 
   // Ürün modalı (ekleme / düzenleme)
   const [modalOpen, setModalOpen] = useState(false)
@@ -124,15 +163,21 @@ function AdminDashboard({ user }) {
 
   const loadDashboardData = useCallback(async () => {
     setRefreshing(true)
+    setQuestionsError('')
 
     try {
-      const [productsResult, ordersResult] = await Promise.all([
+      const [productsResult, ordersResult, questionsResult] = await Promise.all([
         getAdminProducts(),
         getAllOrders(),
+        getAllProductQuestions().catch((err) => {
+          setQuestionsError(err.message || 'Sorular yüklenemedi.')
+          return []
+        }),
       ])
       setProducts(productsResult.products)
       setProductTotal(productsResult.total)
       setOrders(ordersResult)
+      setQuestions(questionsResult)
     } catch (err) {
       showBanner('error', err.message || 'Veriler yüklenirken hata oluştu.')
     } finally {
@@ -144,12 +189,20 @@ function AdminDashboard({ user }) {
   useEffect(() => {
     let active = true
 
-    Promise.all([getAdminProducts(), getAllOrders()])
-      .then(([productsResult, ordersResult]) => {
+    Promise.all([
+      getAdminProducts(),
+      getAllOrders(),
+      getAllProductQuestions().catch((err) => {
+        if (active) setQuestionsError(err.message || 'Sorular yüklenemedi.')
+        return []
+      }),
+    ])
+      .then(([productsResult, ordersResult, questionsResult]) => {
         if (!active) return
         setProducts(productsResult.products)
         setProductTotal(productsResult.total)
         setOrders(ordersResult)
+        setQuestions(questionsResult)
       })
       .catch((err) => {
         if (!active) return
@@ -220,10 +273,32 @@ function AdminDashboard({ user }) {
       return (
         String(o.id).toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
-        o.userEmail.toLowerCase().includes(q)
+        o.userEmail.toLowerCase().includes(q) ||
+        (o.phone || '').toLowerCase().includes(q)
       )
     })
   }, [orders, orderSearch, orderStatusFilter])
+
+  const unansweredQuestionsCount = useMemo(
+    () => questions.filter((q) => !q.answer?.trim()).length,
+    [questions],
+  )
+
+  const filteredQuestions = useMemo(() => {
+    const search = questionSearch.trim().toLowerCase()
+    return questions.filter((item) => {
+      const hasAnswer = Boolean(item.answer?.trim())
+      if (questionStatusFilter === 'pending' && hasAnswer) return false
+      if (questionStatusFilter === 'answered' && !hasAnswer) return false
+      if (!search) return true
+      return (
+        item.productTitle.toLowerCase().includes(search) ||
+        String(item.productId).toLowerCase().includes(search) ||
+        item.customerName.toLowerCase().includes(search) ||
+        item.question.toLowerCase().includes(search)
+      )
+    })
+  }, [questions, questionSearch, questionStatusFilter])
 
   const openCreateModal = () => {
     setEditingProduct(null)
@@ -315,11 +390,26 @@ function AdminDashboard({ user }) {
       setFormError('Görsel yükleyin veya harici bir görsel URL’si yapıştırın.')
       return
     }
+    if (!isValidWebImageUrl(thumbnail)) {
+      setFormError(
+        'Ana görsel URL’si geçerli bir web adresi (https://...) olmalıdır. Yerel dosya yolları kullanılamaz.',
+      )
+      return
+    }
 
     const extraList = formValues.extraImages
       .split(/[\n,]+/)
       .map((u) => u.trim())
       .filter(Boolean)
+
+    const invalidExtra = extraList.find((url) => !isValidHttpsUrl(url))
+    if (invalidExtra) {
+      setFormError(
+        `Ek galeri görselleri yalnızca "https://" ile başlayan geçerli web URL’leri olmalıdır. Geçersiz değer: "${invalidExtra}"`,
+      )
+      return
+    }
+
     const images = Array.from(new Set([thumbnail, ...extraList]))
 
     const payload = {
@@ -410,6 +500,40 @@ function AdminDashboard({ user }) {
       showBanner('error', err.message || 'Sipariş durumu güncellenemedi.')
     } finally {
       setUpdatingOrderId(null)
+    }
+  }
+
+  const handleAnswerSubmit = async (questionItem) => {
+    const draft = (
+      answerDrafts[questionItem.id] !== undefined
+        ? answerDrafts[questionItem.id]
+        : questionItem.answer || ''
+    ).trim()
+
+    if (!draft) {
+      showBanner('error', 'Lütfen yanıt metnini girin.')
+      return
+    }
+
+    setSavingQuestionId(questionItem.id)
+    try {
+      const updated = await answerProductQuestion({
+        id: questionItem.id,
+        answer: draft,
+        answeredBy: user.name || user.email || 'Admin',
+      })
+      setQuestions((prev) =>
+        prev.map((q) => (q.id === questionItem.id ? updated : q)),
+      )
+      setAnswerDrafts((prev) => ({ ...prev, [questionItem.id]: updated.answer }))
+      showBanner(
+        'success',
+        `"${questionItem.productTitle || `Ürün #${questionItem.productId}`}" sorusu yanıtlandı.`,
+      )
+    } catch (err) {
+      showBanner('error', err.message || 'Yanıt kaydedilemedi.')
+    } finally {
+      setSavingQuestionId(null)
     }
   }
 
@@ -552,6 +676,22 @@ function AdminDashboard({ user }) {
             }`}
           >
             Sipariş Yönetimi ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('questions')}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              activeTab === 'questions'
+                ? 'bg-brand-navy text-white shadow-sm'
+                : 'bg-white text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <span>Sorular ({questions.length})</span>
+            {unansweredQuestionsCount > 0 && (
+              <span className="rounded-full bg-brand-orange px-2 py-0.5 text-[11px] font-bold text-white">
+                {unansweredQuestionsCount} yeni
+              </span>
+            )}
           </button>
         </div>
 
@@ -842,16 +982,46 @@ function AdminDashboard({ user }) {
                       </div>
                     </div>
 
+                    {/* Teslimat Bilgileri (Telefon & Adres) */}
+                    <div className="grid gap-3 border-b border-gray-100 bg-slate-50/60 px-5 py-3 text-xs text-gray-600 sm:grid-cols-2">
+                      <div>
+                        <span className="font-semibold text-gray-700">
+                          Telefon:{' '}
+                        </span>
+                        <span
+                          className={
+                            order.phone ? 'text-gray-900' : 'italic text-gray-400'
+                          }
+                        >
+                          {order.phone || 'Belirtilmemiş'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-gray-700">
+                          Teslimat Adresi:{' '}
+                        </span>
+                        <span
+                          className={
+                            order.shipping_address
+                              ? 'text-gray-900'
+                              : 'italic text-gray-400'
+                          }
+                        >
+                          {order.shipping_address || 'Belirtilmemiş'}
+                        </span>
+                      </div>
+                    </div>
+
                     {order.items.length > 0 && (
                       <div className="divide-y divide-gray-100 px-5 py-2">
                         {order.items.map((item, idx) => (
                           <div
-                            key={`${order.id}-${item.id}-${idx}`}
+                            key={`${order.id}-${item.id}-${item.variant || 'default'}-${idx}`}
                             className={`flex items-center justify-between gap-3 py-2 text-xs ${
                               item.isCancelled ? 'opacity-50 line-through' : ''
                             }`}
                           >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex flex-wrap items-center gap-2.5">
                               {item.thumbnail && (
                                 <img
                                   src={item.thumbnail}
@@ -862,6 +1032,14 @@ function AdminDashboard({ user }) {
                               <span className="font-medium text-gray-800">
                                 {item.title}
                               </span>
+                              {item.variant && (
+                                <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-brand-navy">
+                                  {item.variantLabel
+                                    ? `${item.variantLabel}: `
+                                    : ''}
+                                  {item.variant}
+                                </span>
+                              )}
                               <span className="text-gray-400">
                                 × {item.quantity}
                               </span>
@@ -873,6 +1051,172 @@ function AdminDashboard({ user }) {
                         ))}
                       </div>
                     )}
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SORULAR SEKMESİ */}
+      {activeTab === 'questions' && (
+        <section className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-1 flex-wrap items-center gap-3">
+              <input
+                type="search"
+                value={questionSearch}
+                onChange={(e) => setQuestionSearch(e.target.value)}
+                placeholder="Ürün adı, müşteri adı veya soru ara..."
+                className="w-full rounded-lg border border-gray-300 px-3.5 py-2 text-sm focus:border-brand-orange focus:outline-none sm:max-w-xs"
+              />
+
+              <select
+                value={questionStatusFilter}
+                onChange={(e) => setQuestionStatusFilter(e.target.value)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-brand-orange focus:outline-none"
+              >
+                <option value="all">Tüm Sorular</option>
+                <option value="pending">Yanıt Bekleyenler</option>
+                <option value="answered">Yanıtlananlar</option>
+              </select>
+            </div>
+
+            <span className="text-xs font-medium text-gray-500">
+              {filteredQuestions.length} soru listeleniyor
+            </span>
+          </div>
+
+          {questionsError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {questionsError}
+            </div>
+          )}
+
+          {filteredQuestions.length === 0 ? (
+            <div className="rounded-2xl border border-gray-200 bg-white px-6 py-14 text-center text-sm text-gray-500 shadow-sm">
+              Kriterlere uygun ürün sorusu bulunamadı.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredQuestions.map((item) => {
+                const isAnswered = Boolean(item.answer?.trim())
+                const draftValue =
+                  answerDrafts[item.id] !== undefined
+                    ? answerDrafts[item.id]
+                    : item.answer || ''
+                const isSaving = savingQuestionId === item.id
+
+                return (
+                  <article
+                    key={item.id}
+                    className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/75 px-5 py-3.5">
+                      <div className="flex flex-wrap items-center gap-4 text-sm">
+                        <div>
+                          <span className="block text-[11px] font-medium uppercase text-gray-400">
+                            Ürün
+                          </span>
+                          <Link
+                            to={`/product/${item.productId}`}
+                            className="font-semibold text-brand-navy hover:text-brand-orange hover:underline"
+                          >
+                            {item.productTitle || `Ürün #${item.productId}`}
+                          </Link>
+                        </div>
+
+                        <div>
+                          <span className="block text-[11px] font-medium uppercase text-gray-400">
+                            Müşteri
+                          </span>
+                          <span className="font-semibold text-gray-900">
+                            {item.customerName}
+                          </span>
+                          {item.customerEmail && (
+                            <span className="block text-xs text-gray-500">
+                              {item.customerEmail}
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <span className="block text-[11px] font-medium uppercase text-gray-400">
+                            Tarih
+                          </span>
+                          <span className="text-gray-700">
+                            {formatDate(item.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${
+                          isAnswered
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {isAnswered ? 'Yanıtlandı' : 'Yanıt Bekleniyor'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-4 p-5">
+                      <div className="rounded-xl border border-gray-100 bg-slate-50/70 p-3.5">
+                        <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                          Müşteri Sorusu
+                        </span>
+                        <p className="mt-1 text-sm font-medium text-gray-900">
+                          {item.question}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`answer-${item.id}`}
+                            className="text-xs font-semibold text-gray-700"
+                          >
+                            Satıcı Yanıtı
+                          </label>
+                          {item.answeredBy && (
+                            <span className="text-[11px] text-gray-500">
+                              Yanıtlayan: <strong>{item.answeredBy}</strong>
+                            </span>
+                          )}
+                        </div>
+
+                        <textarea
+                          id={`answer-${item.id}`}
+                          rows={2}
+                          value={draftValue}
+                          onChange={(e) =>
+                            setAnswerDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Müşterinin sorusuna net ve yardımcı bir yanıt yazın..."
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-orange focus:outline-none"
+                        />
+
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => handleAnswerSubmit(item)}
+                            className="cursor-pointer rounded-lg bg-brand-navy px-4 py-2 text-xs font-semibold text-white transition hover:bg-brand-navy/90 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+                          >
+                            {isSaving
+                              ? 'Kaydediliyor...'
+                              : isAnswered
+                                ? 'Yanıtı Güncelle'
+                                : 'Cevabı Kaydet'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </article>
                 )
               })}
@@ -988,7 +1332,7 @@ function AdminDashboard({ user }) {
                   <input
                     type="number"
                     name="discountPercentage"
-                    step="0.1"
+                    step="0.01"
                     min="0"
                     max="99"
                     value={formValues.discountPercentage}
@@ -1024,7 +1368,7 @@ function AdminDashboard({ user }) {
                     name="rating"
                     min="0"
                     max="5"
-                    step="0.1"
+                    step="0.01"
                     value={formValues.rating}
                     onChange={handleFieldChange}
                     placeholder="4.5"
@@ -1082,7 +1426,7 @@ function AdminDashboard({ user }) {
 
                 <div className="mt-3">
                   <label className="mb-1 block text-xs font-medium text-gray-600">
-                    Ek Galeri Görselleri (Opsiyonel, virgülle ayırın)
+                    Ek Galeri Görselleri (Opsiyonel, yalnızca https:// URL’leri virgülle ayırın)
                   </label>
                   <input
                     type="text"

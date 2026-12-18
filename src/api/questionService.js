@@ -1,0 +1,152 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
+
+function assertSupabaseConfigured() {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase bağlantısı yapılandırılmamış.')
+  }
+}
+
+export function isAbortLikeError(err, signal) {
+  if (signal?.aborted) return true
+  if (!err) return false
+  if (err.name === 'AbortError') return true
+  const msg = String(err.message || err.details || err).toLowerCase()
+  return msg.includes('aborterror') || msg.includes('aborted')
+}
+
+function createAbortError() {
+  return new DOMException('İstek iptal edildi', 'AbortError')
+}
+
+function normalizeQuestionRow(row) {
+  return {
+    id: row.id,
+    productId: row.product_id,
+    productTitle: row.product_title || '',
+    customerName: row.customer_name || 'Müşteri',
+    customerEmail: row.customer_email || '',
+    question: row.question || '',
+    answer: row.answer || '',
+    answeredBy: row.answered_by || '',
+    createdAt: row.created_at || new Date().toISOString(),
+  }
+}
+
+function toProductIdValue(productId) {
+  const num = Number(productId)
+  return Number.isFinite(num) && String(productId).trim() !== '' ? num : productId
+}
+
+export async function getProductQuestions(productId, { signal } = {}) {
+  if (!isSupabaseConfigured || !supabase) {
+    return []
+  }
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+
+  let query = supabase
+    .from('product_questions')
+    .select('*')
+    .eq('product_id', toProductIdValue(productId))
+    .order('created_at', { ascending: false })
+
+  if (signal) query = query.abortSignal(signal)
+
+  const { data, error } = await query
+
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+
+  if (error) {
+    if (isAbortLikeError(error, signal)) {
+      throw createAbortError()
+    }
+    throw new Error(`Ürün soruları yüklenemedi: ${error.message}`)
+  }
+
+  return (data || []).map(normalizeQuestionRow)
+}
+
+export async function createProductQuestion({
+  productId,
+  productTitle,
+  customerName,
+  customerEmail,
+  question,
+}) {
+  assertSupabaseConfigured()
+
+  const cleanName = String(customerName ?? '').trim()
+  const cleanEmail = String(customerEmail ?? '').trim()
+  const cleanQuestion = String(question ?? '').trim()
+
+  if (!cleanName) {
+    throw new Error('Lütfen adınızı girin.')
+  }
+  if (!cleanQuestion) {
+    throw new Error('Lütfen sorunuzu yazın.')
+  }
+
+  const { data, error } = await supabase
+    .from('product_questions')
+    .insert([
+      {
+        product_id: toProductIdValue(productId),
+        product_title: String(productTitle ?? '').trim(),
+        customer_name: cleanName,
+        customer_email: cleanEmail || null,
+        question: cleanQuestion,
+      },
+    ])
+    .select()
+    .single()
+
+  if (error) {
+    throw new Error(`Sorunuz gönderilemedi: ${error.message}`)
+  }
+
+  return normalizeQuestionRow(data)
+}
+
+export async function getAllProductQuestions() {
+  assertSupabaseConfigured()
+
+  const { data, error } = await supabase
+    .from('product_questions')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .range(0, 999)
+
+  if (error) {
+    throw new Error(`Sorular yüklenemedi: ${error.message}`)
+  }
+
+  return (data || []).map(normalizeQuestionRow)
+}
+
+export async function answerProductQuestion({ id, answer, answeredBy }) {
+  assertSupabaseConfigured()
+
+  const cleanAnswer = String(answer ?? '').trim()
+  if (!cleanAnswer) {
+    throw new Error('Lütfen yanıt metnini boş bırakmayın.')
+  }
+
+  const { data, error } = await supabase
+    .from('product_questions')
+    .update({
+      answer: cleanAnswer,
+      answered_by: String(answeredBy ?? 'Satıcı').trim() || 'Satıcı',
+    })
+    .eq('id', id)
+    .select()
+    .single()
+
+  if (error) {
+    throw new Error(`Yanıt kaydedilemedi: ${error.message}`)
+  }
+
+  return normalizeQuestionRow(data)
+}

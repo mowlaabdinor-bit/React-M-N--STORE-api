@@ -56,6 +56,18 @@ export async function createOrder({ order, user }) {
         .trim()
         .toLowerCase()
       const customerName = (order.customer?.fullName || user?.name || '').trim()
+      const phone = (order.phone || order.customer?.phone || '').trim()
+      const shippingAddress = (
+        order.shippingAddress ||
+        [
+          order.customer?.address?.trim(),
+          [order.customer?.city?.trim(), order.customer?.postalCode?.trim()]
+            .filter(Boolean)
+            .join(' / '),
+        ]
+          .filter(Boolean)
+          .join(', ')
+      ).trim()
 
       const { data, error } = await supabase
         .from('orders')
@@ -63,6 +75,8 @@ export async function createOrder({ order, user }) {
           {
             user_email: userEmail,
             customer_name: customerName,
+            phone: phone || null,
+            shipping_address: shippingAddress || null,
             items: order.items,
             total_amount: Number(
               (order.totalAmount ?? order.total ?? 0).toFixed(2),
@@ -122,7 +136,12 @@ function mapSupabaseOrderRow(row, localBySupabaseId, fallbackName, fallbackEmail
         fallbackName ||
         '',
       email: row.user_email || fallbackEmail || '',
+      phone: row.phone || matchedLocal?.customer?.phone || '',
+      address: matchedLocal?.customer?.address || row.shipping_address || '',
     },
+    phone: row.phone || matchedLocal?.customer?.phone || null,
+    shipping_address:
+      row.shipping_address || matchedLocal?.shippingAddress || null,
     source: 'supabase',
   }
 }
@@ -233,6 +252,8 @@ function normalizeAdminOrderRow(row) {
     id: row.id,
     userEmail: row.user_email || '',
     customerName: row.customer_name || 'Müşteri',
+    phone: row.phone || null,
+    shipping_address: row.shipping_address || null,
     items,
     itemCount,
     totalAmount: Number(row.total_amount ?? 0),

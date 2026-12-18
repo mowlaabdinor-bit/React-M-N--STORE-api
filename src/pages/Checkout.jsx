@@ -5,6 +5,10 @@ import FormField from '../components/FormField'
 import SuccessModal from '../components/SuccessModal'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
+import {
+  FREE_SHIPPING_UNDER_LIMIT,
+  calculateShippingCost,
+} from '../utils/pricing'
 import { initialCheckoutValues, validateCheckout } from '../utils/validators'
 
 function validateCard(values) {
@@ -58,6 +62,10 @@ function Checkout() {
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [order, setOrder] = useState(null)
+
+  const shippingCost = calculateShippingCost(totalPrice)
+  const hasFreeShipping = shippingCost === 0
+  const grandTotal = Number((totalPrice + shippingCost).toFixed(2))
 
   const errors = validateCheckout(values)
   const cardErrors = paymentMethod === 'card' ? validateCard(cardValues) : {}
@@ -127,8 +135,15 @@ function Checkout() {
     setSubmitting(true)
     await new Promise((resolve) => setTimeout(resolve, 1200))
 
-    const shippingCost = totalPrice >= 50 || totalItems >= 15 ? 0 : 4.99
-    const totalAmount = Number((totalPrice + shippingCost).toFixed(2))
+    const cleanAddress = values.address.trim()
+    const cleanCity = values.city.trim()
+    const cleanPostalCode = values.postalCode.trim()
+    const fullShippingAddress = [
+      cleanAddress,
+      [cleanCity, cleanPostalCode].filter(Boolean).join(' / '),
+    ]
+      .filter(Boolean)
+      .join(', ')
 
     const newOrder = {
       id: `MS-${Date.now().toString().slice(-8)}`,
@@ -136,27 +151,32 @@ function Checkout() {
       itemCount: totalItems,
       total: totalPrice,
       shippingCost,
-      totalAmount,
+      totalAmount: grandTotal,
       status: 'Hazırlanıyor',
       paymentMethod: paymentMethod === 'card' ? 'Kredi / Banka Kartı' : 'Kapıda Ödeme',
       cardLastFour:
         paymentMethod === 'card'
           ? cardValues.cardNumber.replace(/\s/g, '').slice(-4)
           : null,
+      phone: values.phone.trim(),
+      shippingAddress: fullShippingAddress,
       items: items.map((item) => ({
         id: item.id,
         title: item.title,
         price: item.price,
         quantity: item.quantity,
         thumbnail: item.thumbnail,
+        category: item.category || '',
+        variant: item.variant || null,
+        variantLabel: item.variantLabel || null,
       })),
       customer: {
         fullName: values.fullName.trim(),
         email: values.email.trim(),
         phone: values.phone.trim(),
-        city: values.city.trim(),
-        postalCode: values.postalCode.trim(),
-        address: values.address.trim(),
+        city: cleanCity,
+        postalCode: cleanPostalCode,
+        address: cleanAddress,
       },
     }
 
@@ -416,7 +436,7 @@ function Checkout() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-brand-orange px-6 py-3 font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full cursor-pointer rounded-lg bg-brand-orange px-6 py-3 font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? 'Ödeme işleniyor...' : 'Siparişi Onayla'}
           </button>
@@ -430,11 +450,22 @@ function Checkout() {
 
           <ul className="space-y-3 text-sm">
             {items.map((item) => (
-              <li key={item.id} className="flex justify-between gap-3">
-                <span className="text-gray-700">
-                  {item.title}{' '}
-                  <span className="text-gray-400">× {item.quantity}</span>
-                </span>
+              <li
+                key={item.cartKey || item.id}
+                className="flex justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <span className="text-gray-700">
+                    {item.title}{' '}
+                    <span className="text-gray-400">× {item.quantity}</span>
+                  </span>
+                  {item.variant && (
+                    <span className="mt-0.5 block text-xs text-gray-500">
+                      {item.variantLabel ? `${item.variantLabel}: ` : ''}
+                      {item.variant}
+                    </span>
+                  )}
+                </div>
                 <span className="shrink-0 font-medium text-gray-900">
                   ${(item.price * item.quantity).toFixed(2)}
                 </span>
@@ -444,9 +475,38 @@ function Checkout() {
 
           <div className="my-4 border-t border-gray-200" />
 
+          <dl className="space-y-2 text-sm text-gray-600">
+            <div className="flex justify-between">
+              <dt>Ara Toplam</dt>
+              <dd className="font-medium text-gray-900">
+                ${totalPrice.toFixed(2)}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt>Kargo</dt>
+              <dd
+                className={
+                  hasFreeShipping
+                    ? 'font-semibold text-emerald-600'
+                    : 'font-medium text-gray-900'
+                }
+              >
+                {hasFreeShipping ? 'Ücretsiz ($0.00)' : `$${shippingCost.toFixed(2)}`}
+              </dd>
+            </div>
+          </dl>
+
+          <p className="mt-2 text-[11px] text-gray-500">
+            {hasFreeShipping
+              ? `$${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} altı siparişlerde kargo ücretsizdir.`
+              : `$${FREE_SHIPPING_UNDER_LIMIT.toFixed(2)} ve üzeri siparişlerde sabit kargo uygulanır.`}
+          </p>
+
+          <div className="my-4 border-t border-gray-200" />
+
           <div className="flex justify-between text-lg font-bold text-gray-900">
-            <span>Toplam</span>
-            <span>${totalPrice.toFixed(2)}</span>
+            <span>Genel Toplam</span>
+            <span className="text-brand-navy">${grandTotal.toFixed(2)}</span>
           </div>
         </aside>
       </div>
