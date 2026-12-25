@@ -72,7 +72,6 @@ export function isGroceryCategory(category) {
 export function getGrocerySubType(title) {
   const text = String(title ?? '').trim().toLowerCase()
 
-  // 1. Yumurta
   if (
     hasStandaloneWord(text, 'egg') ||
     hasStandaloneWord(text, 'eggs') ||
@@ -81,7 +80,6 @@ export function getGrocerySubType(title) {
     return 'eggs'
   }
 
-  // 2. Sıvılar (milk, juice, oil, water, süt, yağ, su vb.)
   if (
     hasStandaloneWord(text, 'su') ||
     text.includes('milk') ||
@@ -100,7 +98,6 @@ export function getGrocerySubType(title) {
     return 'liquid'
   }
 
-  // 3. Meyve, sebze, et, balık (1 kg, 2 kg, 3 kg)
   const kgKeywords = [
     'apple',
     'meat',
@@ -168,7 +165,6 @@ export function getGrocerySubType(title) {
     return 'kg'
   }
 
-  // 4. Diğer market/gıda ürünleri (bal, kahve, şeker vb.)
   return 'package'
 }
 
@@ -203,9 +199,6 @@ export function getGroceryStockInfo(category, title = '') {
   }
 }
 
-/**
- * Returns variant configuration for a product category and title.
- */
 export function getCategoryVariantConfig(category, title = '') {
   const normalized = String(category ?? '').trim().toLowerCase()
 
@@ -303,9 +296,6 @@ export function getCategoryVariantConfig(category, title = '') {
   }
 }
 
-/**
- * Resolves the unit price and variant metadata for a selected variant value.
- */
 export function resolveVariantSelection(product, selectedValue) {
   const config = getCategoryVariantConfig(product?.category, product?.title)
   const chosenValue = selectedValue || config.defaultValue

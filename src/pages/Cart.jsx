@@ -58,7 +58,11 @@ function Cart() {
         <h1 className="text-3xl font-bold text-gray-900">Sepetim</h1>
         <button
           type="button"
-          onClick={clearCart}
+          onClick={() => {
+            if (window.confirm('Sepetteki tüm ürünleri temizlemek istediğinize emin misiniz?')) {
+              clearCart()
+            }
+          }}
           className="cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 sm:text-sm"
         >
           Sepeti Temizle
@@ -66,7 +70,6 @@ function Cart() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Ürün listesi */}
         <ul className="space-y-4 lg:col-span-2">
           {items.map((item) => {
             const itemKey = item.cartKey || item.id
@@ -74,8 +77,18 @@ function Cart() {
               item.category,
               item.title,
             )
-            const totalForProduct = getQuantity(item.id)
-            const reachedStockLimit = totalForProduct >= item.stock
+            const matchedOpt = variantConfig.options.find(
+              (opt) => opt.value === item.variant,
+            )
+            const itemMultiplier =
+              Number(item.multiplier) > 0
+                ? Number(item.multiplier)
+                : Number(matchedOpt?.multiplier) > 0
+                  ? Number(matchedOpt.multiplier)
+                  : 1
+            const stockUnit = item.stockUnit || variantConfig.stockUnit || 'adet'
+            const usedForProduct = getQuantity(item.id)
+            const reachedStockLimit = usedForProduct + itemMultiplier > item.stock
 
             return (
               <li
@@ -172,7 +185,7 @@ function Cart() {
 
                   {reachedStockLimit && (
                     <p className="text-xs text-amber-600">
-                      Stok sınırına ulaştın ({item.stock} adet)
+                      Stok sınırına ulaştın ({item.stock} {stockUnit})
                     </p>
                   )}
                 </div>
@@ -181,13 +194,11 @@ function Cart() {
           })}
         </ul>
 
-        {/* Özet */}
         <aside className="h-fit rounded-xl border border-gray-200 bg-white p-6 shadow-sm lg:sticky lg:top-6">
           <h2 className="mb-4 text-lg font-bold text-gray-900">
             Sipariş Özeti
           </h2>
 
-          {/* Kargo Kuralı Bilgilendirmesi ($20 Altı Ücretsiz) */}
           <div
             className={`mb-5 rounded-xl border p-3.5 ${
               hasFreeShipping
@@ -247,7 +258,6 @@ function Cart() {
             </span>
           </div>
 
-          {/* Ödemeye Geç Butonu */}
           <Link
             to="/checkout"
             className="mt-6 block w-full rounded-lg bg-brand-orange px-6 py-3.5 text-center text-base font-semibold text-white shadow-sm transition hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-orange"

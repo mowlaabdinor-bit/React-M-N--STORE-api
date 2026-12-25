@@ -9,12 +9,12 @@ import {
   useState,
 } from 'react'
 import { buildCartKey, resolveVariantSelection } from '../utils/variants'
+import { useAuth } from './AuthContext'
 
 const STORAGE_KEY = 'mini-store-cart'
 
 const CartContext = createContext(null)
 
-// LocalStorage'dan güvenli okuma
 function loadCart() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -23,7 +23,6 @@ function loadCart() {
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
 
-    // Bozuk kayıtları ele ve eski sepet öğelerini normalize et
     return parsed
       .filter(
         (item) =>
@@ -43,7 +42,6 @@ function loadCart() {
   }
 }
 
-// LocalStorage'a güvenli yazma
 function saveCart(items) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
@@ -52,10 +50,25 @@ function saveCart(items) {
   }
 }
 
-function getTotalProductQty(items, productId) {
+function getItemMultiplier(item) {
+  const mult = Number(item?.multiplier)
+  if (Number.isFinite(mult) && mult > 0) return mult
+  const resolved = resolveVariantSelection(
+    {
+      title: item?.title,
+      category: item?.category,
+      price: item?.basePrice ?? item?.price ?? 0,
+      basePrice: item?.basePrice ?? item?.price ?? 0,
+    },
+    item?.variant,
+  )
+  return Number(resolved?.multiplier) > 0 ? Number(resolved.multiplier) : 1
+}
+
+function getTotalProductStockUsed(items, productId) {
   return items
     .filter((item) => item.id === productId)
-    .reduce((sum, item) => sum + item.quantity, 0)
+    .reduce((sum, item) => sum + item.quantity * getItemMultiplier(item), 0)
 }
 
 function matchesItemKey(item, keyOrId) {
@@ -67,10 +80,12 @@ function cartReducer(state, action) {
     case 'ADD': {
       const { product, quantity, variantValue } = action.payload
       const resolved = resolveVariantSelection(product, variantValue)
+      const multiplier = Number(resolved?.multiplier) > 0 ? Number(resolved.multiplier) : 1
       const cartKey = buildCartKey(product.id, resolved.variant)
-      const currentProductQty = getTotalProductQty(state, product.id)
-      const availableToAdd = Math.max(0, product.stock - currentProductQty)
-      const qtyToAdd = Math.min(quantity, availableToAdd)
+      const currentUsed = getTotalProductStockUsed(state, product.id)
+      const availableUnits = Math.max(0, Number(product.stock ?? 0) - currentUsed)
+      const maxQtyToAdd = Math.floor(availableUnits / multiplier)
+      const qtyToAdd = Math.min(Math.max(0, quantity), maxQtyToAdd)
 
       if (qtyToAdd <= 0) return state
 
@@ -81,6 +96,8 @@ function cartReducer(state, action) {
           item.cartKey === cartKey
             ? {
                 ...item,
+                multiplier,
+                stockUnit: resolved.stockUnit,
                 quantity: item.quantity + qtyToAdd,
               }
             : item,
@@ -98,6 +115,8 @@ function cartReducer(state, action) {
           price: resolved.unitPrice,
           variant: resolved.variant,
           variantLabel: resolved.variantLabel,
+          stockUnit: resolved.stockUnit,
+          multiplier,
           thumbnail: product.thumbnail,
           stock: product.stock,
           quantity: qtyToAdd,
@@ -108,18 +127,19 @@ function cartReducer(state, action) {
     case 'INCREASE': {
       const target = state.find((item) => matchesItemKey(item, action.payload))
       if (!target) return state
-      const totalForProduct = getTotalProductQty(state, target.id)
-      if (totalForProduct >= target.stock) return state
+      const targetMult = getItemMultiplier(target)
+      const usedForProduct = getTotalProductStockUsed(state, target.id)
+      if (usedForProduct + targetMult > Number(target.stock ?? 0)) return state
 
       return state.map((item) =>
         matchesItemKey(item, action.payload)
-          ? { ...item, quantity: item.quantity + 1 }
+          ? { ...item, multiplier: targetMult, quantity: item.quantity + 1 }
           : item,
       )
     }
 
     case 'DECREASE':
-      // Adet 1'in altına düşerse ürün sepetten çıkar
+
       return state
         .map((item) =>
           matchesItemKey(item, action.payload)
@@ -145,6 +165,13 @@ function cartReducer(state, action) {
       const nextKey = buildCartKey(target.id, resolved.variant)
       if (nextKey === target.cartKey) return state
 
+      const nextMult = Number(resolved?.multiplier) > 0 ? Number(resolved.multiplier) : 1
+      const otherUsed = state
+        .filter((item) => item.id === target.id && item.cartKey !== target.cartKey)
+        .reduce((sum, item) => sum + item.quantity * getItemMultiplier(item), 0)
+      const maxStock = Number(target.stock ?? 0)
+      if (otherUsed + target.quantity * nextMult > maxStock) return state
+
       const duplicate = state.find((item) => item.cartKey === nextKey)
       if (duplicate) {
         return state
@@ -152,6 +179,8 @@ function cartReducer(state, action) {
             item.cartKey === nextKey
               ? {
                   ...item,
+                  multiplier: nextMult,
+                  stockUnit: resolved.stockUnit,
                   quantity: item.quantity + target.quantity,
                 }
               : item,
@@ -166,6 +195,8 @@ function cartReducer(state, action) {
               cartKey: nextKey,
               variant: resolved.variant,
               variantLabel: resolved.variantLabel,
+              stockUnit: resolved.stockUnit,
+              multiplier: nextMult,
               price: resolved.unitPrice,
             }
           : item,
@@ -187,7 +218,7 @@ function cartReducer(state, action) {
 }
 
 export function CartProvider({ children }) {
-  // Lazy initializer: LocalStorage sadece ilk render'da okunur
+  const { user, openAuthModal } = useAuth()
   const [items, dispatch] = useReducer(cartReducer, undefined, loadCart)
   const [toast, setToast] = useState(null)
   const toastTimerRef = useRef(null)
@@ -208,12 +239,10 @@ export function CartProvider({ children }) {
     }
   }, [])
 
-  // Sepet her değiştiğinde kalıcı hâle getir
   useEffect(() => {
     saveCart(items)
   }, [items])
 
-  // Başka sekmede yapılan sepet değişikliklerini senkronize et
   useEffect(() => {
     function handleStorage(e) {
       if (e.key === STORAGE_KEY) {
@@ -237,11 +266,24 @@ export function CartProvider({ children }) {
       totalPrice,
       showToast,
       addToCart: (product, quantity = 1, variantValue = null) => {
+        if (!user) {
+          showToast('Sepete eklemek için lütfen giriş yapın.')
+          openAuthModal('login')
+          return false
+        }
+        const resolved = resolveVariantSelection(product, variantValue)
+        const mult = Number(resolved?.multiplier) > 0 ? Number(resolved.multiplier) : 1
+        const used = getTotalProductStockUsed(items, product.id)
+        if (used + quantity * mult > Number(product.stock ?? 0)) {
+          showToast('Yetersiz stok: seçilen miktar mevcut stoğu aşıyor')
+          return false
+        }
         dispatch({
           type: 'ADD',
           payload: { product, quantity, variantValue },
         })
         showToast('Ürün sepete eklendi ✓')
+        return true
       },
       increaseQuantity: (cartKey) =>
         dispatch({ type: 'INCREASE', payload: cartKey }),
@@ -255,9 +297,9 @@ export function CartProvider({ children }) {
       removeFromCart: (cartKey) =>
         dispatch({ type: 'REMOVE', payload: cartKey }),
       clearCart: () => dispatch({ type: 'CLEAR' }),
-      getQuantity: (productId) => getTotalProductQty(items, productId),
+      getQuantity: (productId) => getTotalProductStockUsed(items, productId),
     }
-  }, [items, showToast])
+  }, [items, showToast, user, openAuthModal])
 
   return (
     <CartContext.Provider value={value}>
@@ -283,7 +325,6 @@ export function CartProvider({ children }) {
   )
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function useCart() {
   const context = useContext(CartContext)
   if (!context) {

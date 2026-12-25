@@ -35,19 +35,7 @@ function isValidHttpsUrl(value) {
   }
 }
 
-function isValidWebImageUrl(value) {
-  const trimmed = String(value ?? '').trim()
-  if (!trimmed || LOCAL_PATH_RE.test(trimmed)) return false
-  try {
-    const parsed = new URL(trimmed)
-    return (
-      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-      Boolean(parsed.hostname)
-    )
-  } catch {
-    return false
-  }
-}
+const isValidWebImageUrl = isValidHttpsUrl
 
 const INITIAL_FORM = {
   title: '',
@@ -126,23 +114,19 @@ function AdminDashboard({ user }) {
   const [refreshing, setRefreshing] = useState(false)
   const [banner, setBanner] = useState(null)
 
-  // Ürün filtreleme
   const [productSearch, setProductSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('')
   const [onlyLowStock, setOnlyLowStock] = useState(false)
 
-  // Sipariş filtreleme ve güncelleme
   const [orderSearch, setOrderSearch] = useState('')
   const [orderStatusFilter, setOrderStatusFilter] = useState('')
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
-  // Soru-Cevap filtreleme ve yanıtlama
   const [questionSearch, setQuestionSearch] = useState('')
   const [questionStatusFilter, setQuestionStatusFilter] = useState('all')
   const [answerDrafts, setAnswerDrafts] = useState({})
   const [savingQuestionId, setSavingQuestionId] = useState(null)
 
-  // Ürün modalı (ekleme / düzenleme)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
   const [formValues, setFormValues] = useState(INITIAL_FORM)
@@ -150,11 +134,9 @@ function AdminDashboard({ user }) {
   const [savingProduct, setSavingProduct] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
 
-  // Silme onay modalı
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deletingProduct, setDeletingProduct] = useState(false)
 
-  // Toplu katalog büyütme
   const [seeding, setSeeding] = useState(false)
 
   const showBanner = useCallback((type, message) => {
@@ -187,33 +169,35 @@ function AdminDashboard({ user }) {
   }, [showBanner])
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
 
     Promise.all([
-      getAdminProducts(),
+      getAdminProducts({ signal: controller.signal }),
       getAllOrders(),
       getAllProductQuestions().catch((err) => {
-        if (active) setQuestionsError(err.message || 'Sorular yüklenemedi.')
+        if (!controller.signal.aborted) {
+          setQuestionsError(err.message || 'Sorular yüklenemedi.')
+        }
         return []
       }),
     ])
       .then(([productsResult, ordersResult, questionsResult]) => {
-        if (!active) return
+        if (controller.signal.aborted) return
         setProducts(productsResult.products)
         setProductTotal(productsResult.total)
         setOrders(ordersResult)
         setQuestions(questionsResult)
       })
       .catch((err) => {
-        if (!active) return
+        if (controller.signal.aborted || err?.name === 'AbortError') return
         showBanner('error', err.message || 'Veriler yüklenirken hata oluştu.')
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
 
     return () => {
-      active = false
+      controller.abort()
     }
   }, [showBanner])
 
@@ -222,11 +206,36 @@ function AdminDashboard({ user }) {
       onChange: () => {
         getAllOrders()
           .then(setOrders)
-          .catch(() => {})
+          .catch((err) => {
+            showBanner('error', err?.message || 'Siparişler yenilenemedi.')
+          })
       },
     })
     return unsubscribe
-  }, [])
+  }, [showBanner])
+
+  useEffect(() => {
+    if (!modalOpen && !deleteTarget) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return
+      if (deleteTarget && !deletingProduct) {
+        setDeleteTarget(null)
+      } else if (modalOpen && !savingProduct && !uploadingImage) {
+        setModalOpen(false)
+        setEditingProduct(null)
+        setFormError('')
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [modalOpen, deleteTarget, deletingProduct, savingProduct, uploadingImage])
 
   const categories = useMemo(() => {
     return Array.from(
@@ -363,27 +372,53 @@ function AdminDashboard({ user }) {
     if (savingProduct || uploadingImage) return
 
     const title = formValues.title.trim()
+    const brand = formValues.brand.trim()
     const category = formValues.category.trim()
+    const description = formValues.description.trim()
     const price = Number(formValues.price)
     const stock = Number(formValues.stock)
-    const discountPercentage = Number(formValues.discountPercentage || 0)
-    const rating = Number(formValues.rating || 4.5)
+    const discountRaw = formValues.discountPercentage === '' ? 0 : Number(formValues.discountPercentage)
+    const ratingRaw = formValues.rating === '' ? 4.5 : Number(formValues.rating)
     const thumbnail = formValues.thumbnail.trim()
 
     if (!title) {
       setFormError('Ürün adı zorunludur.')
       return
     }
+    if (title.length < 2 || title.length > 150) {
+      setFormError('Ürün adı 2 ile 150 karakter arasında olmalıdır.')
+      return
+    }
+    if (brand.length > 80) {
+      setFormError('Marka adı en fazla 80 karakter olabilir.')
+      return
+    }
     if (!category) {
       setFormError('Kategori alanı zorunludur.')
       return
     }
-    if (!Number.isFinite(price) || price < 0) {
-      setFormError('Geçerli bir fiyat girin.')
+    if (category.length > 60) {
+      setFormError('Kategori adı en fazla 60 karakter olabilir.')
       return
     }
-    if (!Number.isFinite(stock) || stock < 0) {
-      setFormError('Geçerli bir stok adedi girin.')
+    if (description.length > 2000) {
+      setFormError('Açıklama en fazla 2000 karakter olabilir.')
+      return
+    }
+    if (!Number.isFinite(price) || price <= 0 || price > 1_000_000) {
+      setFormError('Fiyat 0’dan büyük ve 1.000.000’dan küçük olmalıdır.')
+      return
+    }
+    if (!Number.isFinite(stock) || !Number.isInteger(stock) || stock < 0 || stock > 1_000_000) {
+      setFormError('Stok 0 ile 1.000.000 arasında bir tam sayı olmalıdır.')
+      return
+    }
+    if (!Number.isFinite(discountRaw) || discountRaw < 0 || discountRaw > 99) {
+      setFormError('İndirim oranı 0 ile 99 arasında olmalıdır.')
+      return
+    }
+    if (!Number.isFinite(ratingRaw) || ratingRaw < 0 || ratingRaw > 5) {
+      setFormError('Puan 0 ile 5 arasında olmalıdır.')
       return
     }
     if (!thumbnail) {
@@ -392,7 +427,7 @@ function AdminDashboard({ user }) {
     }
     if (!isValidWebImageUrl(thumbnail)) {
       setFormError(
-        'Ana görsel URL’si geçerli bir web adresi (https://...) olmalıdır. Yerel dosya yolları kullanılamaz.',
+        'Ana görsel URL’si "https://" ile başlayan geçerli bir web adresi olmalıdır. Yerel dosya yolları kullanılamaz.',
       )
       return
     }
@@ -414,15 +449,13 @@ function AdminDashboard({ user }) {
 
     const payload = {
       title,
-      brand: formValues.brand.trim(),
+      brand,
       category,
       price,
-      discountPercentage: Number.isFinite(discountPercentage)
-        ? Math.min(99, Math.max(0, discountPercentage))
-        : 0,
+      discountPercentage: discountRaw,
       stock,
-      rating: Number.isFinite(rating) ? Math.min(5, Math.max(0, rating)) : 4.5,
-      description: formValues.description.trim(),
+      rating: ratingRaw,
+      description,
       thumbnail,
       images,
     }
@@ -514,6 +547,10 @@ function AdminDashboard({ user }) {
       showBanner('error', 'Lütfen yanıt metnini girin.')
       return
     }
+    if (draft.length > 2000) {
+      showBanner('error', 'Yanıt metni en fazla 2000 karakter olabilir.')
+      return
+    }
 
     setSavingQuestionId(questionItem.id)
     try {
@@ -543,7 +580,7 @@ function AdminDashboard({ user }) {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8">
-      {/* Üst Başlık ve Hızlı İşlemler */}
+
       <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm lg:flex-row lg:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -588,7 +625,6 @@ function AdminDashboard({ user }) {
         </div>
       </div>
 
-      {/* Bildirim Çubuğu */}
       {banner && (
         <div
           role="status"
@@ -610,7 +646,6 @@ function AdminDashboard({ user }) {
         </div>
       )}
 
-      {/* Üst KPI Kartları */}
       <section
         aria-label="Özet İstatistikler"
         className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -652,7 +687,6 @@ function AdminDashboard({ user }) {
         />
       </section>
 
-      {/* Sekme Çubuğu */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
         <div className="flex items-center gap-2">
           <button
@@ -703,10 +737,8 @@ function AdminDashboard({ user }) {
         </Link>
       </div>
 
-      {/* ÜRÜN YÖNETİMİ SEKMESİ */}
       {activeTab === 'products' && (
         <section className="rounded-2xl border border-gray-200 bg-white shadow-sm">
-          {/* Arama ve Filtreler */}
           <div className="flex flex-col gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-1 flex-wrap items-center gap-3">
               <input
@@ -853,7 +885,6 @@ function AdminDashboard({ user }) {
         </section>
       )}
 
-      {/* SİPARİŞ YÖNETİMİ SEKMESİ */}
       {activeTab === 'orders' && (
         <section className="space-y-4">
           <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -938,6 +969,18 @@ function AdminDashboard({ user }) {
 
                       <div className="flex flex-wrap items-center gap-3">
                         <span
+                          className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${
+                            order.paymentMethod === 'cash_on_delivery'
+                              ? 'border-amber-200 bg-amber-50 text-amber-800'
+                              : 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                          }`}
+                        >
+                          {order.paymentMethod === 'cash_on_delivery'
+                            ? 'Kapıda Ödeme'
+                            : 'Kart (Demo)'}
+                        </span>
+
+                        <span
                           className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badgeClass}`}
                         >
                           {order.status}
@@ -982,7 +1025,6 @@ function AdminDashboard({ user }) {
                       </div>
                     </div>
 
-                    {/* Teslimat Bilgileri (Telefon & Adres) */}
                     <div className="grid gap-3 border-b border-gray-100 bg-slate-50/60 px-5 py-3 text-xs text-gray-600 sm:grid-cols-2">
                       <div>
                         <span className="font-semibold text-gray-700">
@@ -1059,7 +1101,6 @@ function AdminDashboard({ user }) {
         </section>
       )}
 
-      {/* SORULAR SEKMESİ */}
       {activeTab === 'questions' && (
         <section className="space-y-4">
           <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -1190,6 +1231,7 @@ function AdminDashboard({ user }) {
                         <textarea
                           id={`answer-${item.id}`}
                           rows={2}
+                          maxLength={2000}
                           value={draftValue}
                           onChange={(e) =>
                             setAnswerDrafts((prev) => ({
@@ -1225,7 +1267,6 @@ function AdminDashboard({ user }) {
         </section>
       )}
 
-      {/* ÜRÜN EKLE / DÜZENLE MODALI */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <div
@@ -1256,7 +1297,7 @@ function AdminDashboard({ user }) {
               </p>
             )}
 
-            <form onSubmit={handleProductSubmit} className="space-y-4">
+            <form onSubmit={handleProductSubmit} noValidate className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-gray-700">
@@ -1268,6 +1309,8 @@ function AdminDashboard({ user }) {
                     value={formValues.title}
                     onChange={handleFieldChange}
                     required
+                    minLength={2}
+                    maxLength={150}
                     placeholder="Örn: Kablosuz Mekanik Klavye"
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-orange focus:outline-none"
                   />
@@ -1280,6 +1323,7 @@ function AdminDashboard({ user }) {
                   <input
                     type="text"
                     name="brand"
+                    maxLength={80}
                     value={formValues.brand}
                     onChange={handleFieldChange}
                     placeholder="Örn: Apple, Samsung, Nike"
@@ -1295,6 +1339,7 @@ function AdminDashboard({ user }) {
                     type="text"
                     name="category"
                     list="admin-category-options"
+                    maxLength={60}
                     value={formValues.category}
                     onChange={handleFieldChange}
                     required
@@ -1316,7 +1361,8 @@ function AdminDashboard({ user }) {
                     type="number"
                     name="price"
                     step="0.01"
-                    min="0"
+                    min="0.01"
+                    max="1000000"
                     value={formValues.price}
                     onChange={handleFieldChange}
                     required
@@ -1350,6 +1396,7 @@ function AdminDashboard({ user }) {
                     type="number"
                     name="stock"
                     min="0"
+                    max="1000000"
                     step="1"
                     value={formValues.stock}
                     onChange={handleFieldChange}
@@ -1377,7 +1424,6 @@ function AdminDashboard({ user }) {
                 </div>
               </div>
 
-              {/* Görsel Yükleme + Harici URL */}
               <div className="rounded-xl border border-gray-200 bg-slate-50/75 p-4">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-gray-800">
@@ -1446,6 +1492,7 @@ function AdminDashboard({ user }) {
                 <textarea
                   name="description"
                   rows={3}
+                  maxLength={2000}
                   value={formValues.description}
                   onChange={handleFieldChange}
                   placeholder="Ürün özelliklerini ve teknik detaylarını yazın..."
@@ -1479,7 +1526,6 @@ function AdminDashboard({ user }) {
         </div>
       )}
 
-      {/* SİLME ONAY MODALI */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <div

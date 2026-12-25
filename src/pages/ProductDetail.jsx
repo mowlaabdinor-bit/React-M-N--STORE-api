@@ -42,7 +42,6 @@ function ProductDetail() {
   const [quantity, setQuantity] = useState(1)
   const [justAdded, setJustAdded] = useState(false)
 
-  // Ürün Soru-Cevap state'leri
   const [questions, setQuestions] = useState([])
   const [questionsLoading, setQuestionsLoading] = useState(true)
   const [questionsError, setQuestionsError] = useState('')
@@ -57,7 +56,6 @@ function ProductDetail() {
   const customerNameValue = questionForm.customerName ?? user?.name ?? ''
   const customerEmailValue = questionForm.customerEmail ?? user?.email ?? ''
 
-  // Temiz ve güvenli setTimeout yönetimi (Unmount korumalı)
   useEffect(() => {
     if (!justAdded) return
     const t = setTimeout(() => setJustAdded(false), 1500)
@@ -130,21 +128,32 @@ function ProductDetail() {
 
   if (loading) return <Loader text="Ürün detayları yükleniyor..." />
 
-  if (error) {
+  if (error || !product) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-12">
-        <p className="rounded-lg bg-red-50 p-4 text-red-600">Hata: {error}</p>
-        <button
-          onClick={() => navigate(-1)}
-          className="mt-4 rounded-lg bg-gray-800 px-4 py-2 text-white hover:bg-gray-700"
-        >
-          Geri Dön
-        </button>
-      </div>
+      <main className="mx-auto max-w-3xl px-4 py-16 text-center">
+        <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
+          <p className="mb-4 rounded-lg bg-red-50 p-4 text-sm font-medium text-red-600">
+            {error || 'Aradığınız ürün bulunamadı.'}
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="cursor-pointer rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+            >
+              Geri Dön
+            </button>
+            <Link
+              to="/"
+              className="rounded-lg bg-brand-orange px-5 py-2.5 text-sm font-semibold text-white hover:brightness-110"
+            >
+              Ana Sayfaya Dön
+            </Link>
+          </div>
+        </div>
+      </main>
     )
   }
-
-  if (!product) return null
 
   const {
     title,
@@ -158,10 +167,12 @@ function ProductDetail() {
     images,
   } = product
 
-  const activePrice = resolvedVariant ? resolvedVariant.unitPrice : price
-  const activeMultiplier = resolvedVariant ? resolvedVariant.multiplier : 1
+  const safePrice = Number(price ?? 0)
+  const safeRating = Number(rating ?? 0)
+  const activePrice = resolvedVariant ? Number(resolvedVariant.unitPrice ?? safePrice) : safePrice
+  const activeMultiplier = resolvedVariant ? Number(resolvedVariant.multiplier ?? 1) : 1
   const { hasDiscount, discountRate, originalPrice } = getDiscountInfo(
-    price,
+    safePrice,
     discountPercentage,
   )
   const scaledOriginalPrice =
@@ -170,8 +181,8 @@ function ProductDetail() {
   const isGrocery = variantConfig.type === 'grocery'
   const gallery = Array.from(new Set([thumbnail, ...(images || [])].filter(Boolean)))
   const inCart = getQuantity(product.id)
-  const remainingStock = Math.max(0, stock - inCart)
-  const reachedLimit = stock > 0 && remainingStock === 0
+  const remainingStock = Math.max(0, Number(stock ?? 0) - inCart)
+  const reachedLimit = Number(stock ?? 0) > 0 && remainingStock < activeMultiplier
   const safeQuantity = isGrocery
     ? 1
     : remainingStock > 0
@@ -179,10 +190,12 @@ function ProductDetail() {
       : 1
 
   const handleAddToCart = () => {
-    if (!product || stock === 0 || reachedLimit) return
-    addToCart(product, safeQuantity, resolvedVariant?.variant)
-    setQuantity(1)
-    setJustAdded(true)
+    if (!product || Number(stock ?? 0) <= 0 || reachedLimit) return
+    const added = addToCart(product, safeQuantity, resolvedVariant?.variant)
+    if (added) {
+      setQuantity(1)
+      setJustAdded(true)
+    }
   }
 
   const handleQuestionSubmit = async (e) => {
@@ -228,7 +241,7 @@ function ProductDetail() {
       </button>
 
       <div className="grid grid-cols-1 gap-12 lg:grid-cols-2">
-        {/* Görsel Alanı */}
+
         <div className="flex flex-col gap-4">
           <div className="relative flex h-96 items-center justify-center rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
             {hasDiscount && (
@@ -265,13 +278,11 @@ function ProductDetail() {
           )}
         </div>
 
-        {/* Ürün Bilgileri ve Sepet Alanı */}
         <div className="flex flex-col justify-start">
           <span className="text-sm font-semibold uppercase tracking-wide text-brand-orange">
             {category}
           </span>
 
-          {/* Başlık ve Favori Butonu Yan Yana */}
           <div className="mt-1 flex items-start justify-between gap-3">
             <h1 className="text-3xl font-bold text-gray-900">{title}</h1>
             <FavoriteButton
@@ -286,7 +297,7 @@ function ProductDetail() {
             </span>
             {isGrocery && resolvedVariant && (
               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-gray-600">
-                {resolvedVariant.variant} fiyatı (Birim fiyat: ${price.toFixed(2)})
+                {resolvedVariant.variant} fiyatı (Birim fiyat: ${safePrice.toFixed(2)})
               </span>
             )}
             {hasDiscount && scaledOriginalPrice !== null && (
@@ -300,13 +311,12 @@ function ProductDetail() {
               </span>
             )}
             <span className="rounded-md bg-amber-50 px-2.5 py-1 text-sm font-medium text-amber-700">
-              ★ {rating.toFixed(1)}
+              ★ {safeRating.toFixed(1)}
             </span>
           </div>
 
           <p className="mt-4 leading-relaxed text-gray-600">{description}</p>
 
-          {/* Kategori Bazlı Varyant & Birim Seçimi */}
           <div className="mt-6 space-y-4 border-t border-gray-200 pt-6">
             {variantConfig.type !== 'unit' && (
               <div>
@@ -341,7 +351,7 @@ function ProductDetail() {
                         {opt.label}
                         {isGrocery && (
                           <span className="ml-1.5 text-xs font-medium text-gray-500">
-                            (${(price * opt.multiplier).toFixed(2)})
+                            (${(safePrice * opt.multiplier).toFixed(2)})
                           </span>
                         )}
                       </button>
@@ -364,7 +374,6 @@ function ProductDetail() {
               </span>
             </p>
 
-            {/* Adet Seçimi (groceries hariç) ve Sepete Ekle */}
             <div className="flex flex-wrap items-center gap-3">
               {!isGrocery && stock > 0 && !reachedLimit && (
                 <div className="flex items-center gap-2">
@@ -417,7 +426,7 @@ function ProductDetail() {
 
             {inCart > 0 && (
               <p className="text-sm text-gray-500">
-                Sepetinde bu üründen {inCart} adet var.{' '}
+                Sepetinde bu üründen {inCart} {variantConfig.stockUnit} var.{' '}
                 <Link
                   to="/cart"
                   className="font-medium text-brand-orange hover:underline"
@@ -430,7 +439,6 @@ function ProductDetail() {
         </div>
       </div>
 
-      {/* Satıcıya Soru Sor (Ürün Soru-Cevap Bölümü) */}
       <section
         aria-label="Satıcıya Soru Sor"
         className="mt-14 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8"
@@ -450,9 +458,10 @@ function ProductDetail() {
         </div>
 
         <div className="grid gap-8 lg:grid-cols-5">
-          {/* Soru Gönderme Formu */}
+
           <form
             onSubmit={handleQuestionSubmit}
+            noValidate
             className="space-y-4 rounded-xl border border-gray-100 bg-slate-50/70 p-5 lg:col-span-2"
           >
             <h3 className="text-sm font-bold uppercase tracking-wide text-brand-navy">
@@ -483,6 +492,8 @@ function ProductDetail() {
                 id="qa-customer-name"
                 type="text"
                 required
+                minLength={2}
+                maxLength={80}
                 value={customerNameValue}
                 onChange={(e) =>
                   setQuestionForm((prev) => ({
@@ -505,6 +516,7 @@ function ProductDetail() {
               <input
                 id="qa-customer-email"
                 type="email"
+                maxLength={254}
                 value={customerEmailValue}
                 onChange={(e) =>
                   setQuestionForm((prev) => ({
@@ -528,6 +540,8 @@ function ProductDetail() {
                 id="qa-question"
                 rows={3}
                 required
+                minLength={10}
+                maxLength={1000}
                 value={questionForm.question}
                 onChange={(e) =>
                   setQuestionForm((prev) => ({
@@ -549,7 +563,6 @@ function ProductDetail() {
             </button>
           </form>
 
-          {/* Soru & Cevap Listesi */}
           <div className="space-y-4 lg:col-span-3">
             {questionsLoading ? (
               <p className="text-sm text-gray-500">Sorular yükleniyor...</p>

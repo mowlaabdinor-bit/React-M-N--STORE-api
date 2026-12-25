@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 
 function SuccessModal({ order, onClose }) {
-  // Escape tuşuyla kapat
+
   useEffect(() => {
     function handleKey(e) {
       if (e.key === 'Escape') onClose()
@@ -18,7 +18,7 @@ function SuccessModal({ order, onClose }) {
       aria-modal="true"
       aria-labelledby="order-success-title"
     >
-      {/* max-h-[90vh] overflow-y-auto buraya eklendi */}
+
       <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-8 text-center shadow-xl">
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-3xl text-green-600">
           ✓

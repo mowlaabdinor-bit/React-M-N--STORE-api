@@ -1,18 +1,33 @@
 import { Link } from 'react-router-dom'
 import ProductList from '../components/ProductList'
+import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import { useFavorites } from '../context/FavoritesContext'
 
 function Favorites() {
+  const { user, openAuthModal } = useAuth()
   const { items, count } = useFavorites()
   const { addToCart, showToast } = useCart()
 
   const handleAddAllToCart = () => {
     if (!items || items.length === 0) return
+    if (!user) {
+      showToast('Sepete eklemek için lütfen giriş yapın.')
+      openAuthModal('login')
+      return
+    }
+    let addedCount = 0
+    let skippedCount = 0
     items.forEach((item) => {
-      addToCart(item, 1)
+      const ok = addToCart(item, 1)
+      if (ok) addedCount += 1
+      else skippedCount += 1
     })
-    showToast('Tüm favoriler sepete eklendi ✓')
+    if (skippedCount > 0) {
+      showToast(`${addedCount} ürün eklendi, ${skippedCount} ürün stok nedeniyle atlandı`)
+    } else {
+      showToast('Tüm favoriler sepete eklendi ✓')
+    }
   }
 
   if (count === 0) {

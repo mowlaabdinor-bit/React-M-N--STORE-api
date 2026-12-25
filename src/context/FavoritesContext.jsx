@@ -27,7 +27,6 @@ function loadFavorites(userId) {
   return Array.isArray(data) ? data.filter(isValid) : []
 }
 
-// Listede ihtiyaç duyulan alanları sakla
 function toFavorite(product) {
   const { id, title, price, thumbnail, rating, category, stock } = product
   return { id, title, price, thumbnail, rating, category, stock }

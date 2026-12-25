@@ -6,6 +6,7 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 import { getCategories } from '../api/productService'
+import { isAbortLikeError } from '../api/questionService'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import { useFavorites } from '../context/FavoritesContext'
@@ -28,7 +29,6 @@ function Navbar() {
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // Arama sadece ana sayfada görünür
   const isHome = location.pathname === '/'
 
   const searchTerm = isHome ? (searchParams.get('q') ?? '') : ''
@@ -41,14 +41,13 @@ function Navbar() {
   const userInitial = displayName.charAt(0).toUpperCase()
   const showAdminButton = isAdminUser(user)
 
-  // Kategorileri bir kez çek
   useEffect(() => {
     const controller = new AbortController()
 
     getCategories({ signal: controller.signal })
       .then(setCategories)
       .catch((err) => {
-        if (err.name !== 'AbortError') {
+        if (!isAbortLikeError(err, controller.signal)) {
           console.error('Kategoriler yüklenemedi:', err)
         }
       })
@@ -56,7 +55,6 @@ function Navbar() {
     return () => controller.abort()
   }, [])
 
-  // Menü açıkken: Escape ile kapat, arka plan kaymasını engelle
   useEffect(() => {
     if (!menuOpen) return
 
@@ -74,7 +72,6 @@ function Navbar() {
     }
   }, [menuOpen])
 
-  // Boş değerler URL'den silinir; her tuş vuruşu geçmişe yeni kayıt eklemez
   const updateParam = (key, value) => {
     setSearchParams(
       (prev) => {
@@ -88,7 +85,7 @@ function Navbar() {
   }
 
   const handleCategory = (slug) => {
-    // Ana sayfadaysak q ve sort korunur, başka sayfadaysak temiz filtreyle ana sayfaya gideriz
+
     const next = new URLSearchParams(isHome ? searchParams : undefined)
     if (slug) next.set('category', slug)
     else next.delete('category')
@@ -105,7 +102,7 @@ function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 bg-white shadow">
-      {/* Üst başlık */}
+
       <div className="bg-brand-navy py-2">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4">
           <Link to="/" className="flex shrink-0 items-center">
@@ -237,7 +234,6 @@ function Navbar() {
               )}
             </Link>
 
-            {/* Hamburger menü butonu */}
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
@@ -262,7 +258,6 @@ function Navbar() {
         </div>
       </div>
 
-      {/* Arama (yalnızca ana sayfada) */}
       {isHome && (
         <div className="border-b border-gray-200 bg-white">
           <div className="mx-auto max-w-7xl px-4 py-3">
@@ -274,7 +269,6 @@ function Navbar() {
         </div>
       )}
 
-      {/* Kategori paneli */}
       {menuOpen && (
         <div className="fixed inset-0 z-50">
           <button

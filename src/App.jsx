@@ -1,16 +1,19 @@
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import AuthModal from './components/AuthModal'
 import Footer from './components/Footer'
+import Loader from './components/Loader'
 import Navbar from './components/Navbar'
 import RequireAuth from './components/RequireAuth'
-import Admin from './pages/Admin'
-import Auth from './pages/Auth'
-import Cart from './pages/Cart'
-import Checkout from './pages/Checkout'
-import Favorites from './pages/Favorites'
 import Home from './pages/Home'
-import Orders from './pages/Orders'
-import ProductDetail from './pages/ProductDetail'
+
+const Admin = lazy(() => import('./pages/Admin'))
+const Auth = lazy(() => import('./pages/Auth'))
+const Cart = lazy(() => import('./pages/Cart'))
+const Checkout = lazy(() => import('./pages/Checkout'))
+const Favorites = lazy(() => import('./pages/Favorites'))
+const Orders = lazy(() => import('./pages/Orders'))
+const ProductDetail = lazy(() => import('./pages/ProductDetail'))
 
 function HeroBanner() {
   return (
@@ -51,36 +54,52 @@ function App() {
         <Navbar />
 
         <div className="flex-1">
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <>
-                  <HeroBanner />
-                  <Home />
-                </>
-              }
-            />
-            <Route path="/product/:id" element={<ProductDetail />} />
-            <Route path="/cart" element={<Cart />} />
-            <Route path="/checkout" element={<Checkout />} />
-            <Route path="/orders" element={<Orders />} />
-            <Route path="/admin" element={<Admin />} />
-            <Route path="/login" element={<Auth key="login" mode="login" />} />
-            <Route
-              path="/register"
-              element={<Auth key="register" mode="register" />}
-            />
-            <Route
-              path="/favorites"
-              element={
-                <RequireAuth>
-                  <Favorites />
-                </RequireAuth>
-              }
-            />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+          <Suspense fallback={<Loader text="Sayfa yükleniyor..." />}>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <>
+                    <HeroBanner />
+                    <Home />
+                  </>
+                }
+              />
+              <Route path="/product/:id" element={<ProductDetail />} />
+              <Route
+                path="/cart"
+                element={
+                  <RequireAuth>
+                    <Cart />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/checkout"
+                element={
+                  <RequireAuth>
+                    <Checkout />
+                  </RequireAuth>
+                }
+              />
+              <Route path="/orders" element={<Orders />} />
+              <Route path="/admin" element={<Admin />} />
+              <Route path="/login" element={<Auth key="login" mode="login" />} />
+              <Route
+                path="/register"
+                element={<Auth key="register" mode="register" />}
+              />
+              <Route
+                path="/favorites"
+                element={
+                  <RequireAuth>
+                    <Favorites />
+                  </RequireAuth>
+                }
+              />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
         </div>
 
         <Footer />

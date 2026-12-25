@@ -85,8 +85,17 @@ export async function createProductQuestion({
   if (!cleanName) {
     throw new Error('Lütfen adınızı girin.')
   }
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    throw new Error('Adınız 2 ile 80 karakter arasında olmalıdır.')
+  }
+  if (cleanEmail && (cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail) || cleanEmail.includes('..'))) {
+    throw new Error('Lütfen geçerli bir e-posta adresi girin.')
+  }
   if (!cleanQuestion) {
     throw new Error('Lütfen sorunuzu yazın.')
+  }
+  if (cleanQuestion.length < 10 || cleanQuestion.length > 1000) {
+    throw new Error('Sorunuz 10 ile 1000 karakter arasında olmalıdır.')
   }
 
   const { data, error } = await supabase
@@ -132,6 +141,9 @@ export async function answerProductQuestion({ id, answer, answeredBy }) {
   const cleanAnswer = String(answer ?? '').trim()
   if (!cleanAnswer) {
     throw new Error('Lütfen yanıt metnini boş bırakmayın.')
+  }
+  if (cleanAnswer.length > 2000) {
+    throw new Error('Yanıt metni en fazla 2000 karakter olabilir.')
   }
 
   const { data, error } = await supabase

@@ -21,6 +21,6 @@ export function removeKey(key) {
   try {
     localStorage.removeItem(key)
   } catch {
-    // depolama kapalıysa yapılacak bir şey yok
+
   }
 }

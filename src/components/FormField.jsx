@@ -1,9 +1,11 @@
-function FormField({ label, name, type = 'text', value, onChange, onBlur, error, multiline, ...props }) {
+function FormField({ label, name, id, type = 'text', value, onChange, onBlur, error, multiline, ...props }) {
+  const fieldId = id || `field-${name}`
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700">{label}</label>
+      <label htmlFor={fieldId} className="block text-sm font-medium text-gray-700">{label}</label>
       {multiline ? (
         <textarea
+          id={fieldId}
           name={name}
           value={value}
           onChange={onChange}
@@ -16,6 +18,7 @@ function FormField({ label, name, type = 'text', value, onChange, onBlur, error,
         />
       ) : (
         <input
+          id={fieldId}
           type={type}
           name={name}
           value={value}

@@ -6,6 +6,7 @@ import {
   getProductsByCategory,
   searchProducts,
 } from '../api/productService'
+import { isAbortLikeError } from '../api/questionService'
 import Loader from '../components/Loader'
 import ProductList from '../components/ProductList'
 import SortSelect, { SORT_OPTIONS } from '../components/SortSelect'
@@ -46,7 +47,7 @@ function Home() {
     getCategoryList({ signal: controller.signal })
       .then(setCategories)
       .catch((err) => {
-        if (err.name !== 'AbortError') {
+        if (!isAbortLikeError(err, controller.signal)) {
           console.error('Kategoriler yüklenemedi:', err)
         }
       })
@@ -97,7 +98,7 @@ function Home() {
               : list.length,
         )
       } catch (err) {
-        if (err.name !== 'AbortError') {
+        if (!isAbortLikeError(err, controller.signal)) {
           setError(err.message)
         }
       } finally {
@@ -157,7 +158,6 @@ function Home() {
         )}
       </div>
 
-      {/* Kategori Filtreleme Çubuğu + Sıralama Seçici */}
       <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <nav
           aria-label="Ürün kategorileri"

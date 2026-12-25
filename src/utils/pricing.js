@@ -20,10 +20,6 @@ export function getDiscountInfo(price, discountPercentage) {
   }
 }
 
-/**
- * $20 altındaki siparişlerde kargo ücretsiz ($0),
- * $20 ve üzeri siparişlerde sabit kargo ücreti ($4.99) uygulanır.
- */
 export function calculateShippingCost(subtotal) {
   const amount = Number(subtotal) || 0
   if (amount <= 0) return 0

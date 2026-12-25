@@ -15,6 +15,7 @@ function AuthModalDialog({ initialTab, onClose }) {
   const [values, setValues] = useState({
     ...initialLoginValues,
     name: initialRegisterValues.name,
+    confirmPassword: initialRegisterValues.confirmPassword,
   })
   const [touched, setTouched] = useState({})
   const [submitted, setSubmitted] = useState(false)
@@ -39,7 +40,7 @@ function AuthModalDialog({ initialTab, onClose }) {
 
   const isRegister = activeTab === 'register'
   const errors = isRegister
-    ? validateRegister(values, { requireConfirm: false })
+    ? validateRegister(values, { requireConfirm: true })
     : validateLogin(values)
 
   const errorFor = (field) =>
@@ -125,7 +126,7 @@ function AuthModalDialog({ initialTab, onClose }) {
         aria-labelledby="auth-modal-title"
         className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-2xl"
       >
-        {/* Üst Başlık */}
+
         <div className="flex items-center justify-between bg-brand-navy px-6 py-4 text-white">
           <div>
             <h2 id="auth-modal-title" className="text-lg font-bold">
@@ -147,7 +148,6 @@ function AuthModalDialog({ initialTab, onClose }) {
           </button>
         </div>
 
-        {/* Sekmeler */}
         <div className="px-6 pt-5">
           <div
             role="tablist"
@@ -183,7 +183,6 @@ function AuthModalDialog({ initialTab, onClose }) {
           </div>
         </div>
 
-        {/* Form */}
         <form
           id="auth-modal-form"
           onSubmit={handleSubmit}
@@ -226,6 +225,20 @@ function AuthModalDialog({ initialTab, onClose }) {
             autoComplete={isRegister ? 'new-password' : 'current-password'}
             placeholder="En az 6 karakter"
           />
+
+          {isRegister && (
+            <FormField
+              label="Şifre Tekrar"
+              name="confirmPassword"
+              type="password"
+              value={values.confirmPassword}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              error={errorFor('confirmPassword')}
+              autoComplete="new-password"
+              placeholder="Şifreyi tekrar girin"
+            />
+          )}
 
           {formError && (
             <p

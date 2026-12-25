@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
+import { calculateShippingCost } from '../utils/pricing'
 import { readJSON, writeJSON } from '../utils/storage'
 
 export function getOrderStorageKey(user) {
@@ -11,6 +12,42 @@ function saveOrderLocally(order, user) {
   const nextOrders = Array.isArray(prevOrders) ? [order, ...prevOrders] : [order]
   writeJSON(key, nextOrders)
   return nextOrders
+}
+
+function isMissingRpcError(error) {
+  const msg = String(error?.message || '').toLowerCase()
+  return (
+    error?.code === 'PGRST202' ||
+    error?.code === '42883' ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist')
+  )
+}
+
+function getItemStockUnits(item) {
+  const qty = Math.max(0, Number(item?.quantity) || 0)
+  const mult = Math.max(1, Number(item?.multiplier) || 1)
+  return Math.max(0, Math.ceil(qty * mult))
+}
+
+function computeOrderTotals(items) {
+  const list = Array.isArray(items) ? items : []
+  const activeItems = list.filter((item) => !item?.isCancelled)
+  const subtotal = Number(
+    activeItems
+      .reduce(
+        (sum, item) => sum + (Number(item?.price) || 0) * (Number(item?.quantity) || 0),
+        0,
+      )
+      .toFixed(2),
+  )
+  const shippingCost = Number(calculateShippingCost(subtotal).toFixed(2))
+  const totalAmount = Number((subtotal + shippingCost).toFixed(2))
+  const itemCount = activeItems.reduce(
+    (sum, item) => sum + (Number(item?.quantity) || 0),
+    0,
+  )
+  return { activeItems, subtotal, shippingCost, totalAmount, itemCount }
 }
 
 async function decrementProductStocks(items) {
@@ -29,8 +66,8 @@ async function decrementProductStocks(items) {
           return
         }
 
-        const quantity = Number(item.quantity) || 0
-        const nextStock = Math.max(0, productRow.stock - quantity)
+        const stockUsed = getItemStockUnits(item)
+        const nextStock = Math.max(0, productRow.stock - stockUsed)
 
         const { error: updateError } = await supabase
           .from('products')
@@ -47,28 +84,111 @@ async function decrementProductStocks(items) {
   )
 }
 
+async function restoreProductStocks(items) {
+  if (!isSupabaseConfigured || !supabase || !Array.isArray(items)) return
+
+  await Promise.allSettled(
+    items.map(async (item) => {
+      try {
+        const { data: productRow, error: fetchError } = await supabase
+          .from('products')
+          .select('id, stock')
+          .eq('id', item.id)
+          .maybeSingle()
+
+        if (fetchError || !productRow || typeof productRow.stock !== 'number') {
+          return
+        }
+
+        const restoreUnits = getItemStockUnits(item)
+        const { error: updateError } = await supabase
+          .from('products')
+          .update({ stock: productRow.stock + restoreUnits })
+          .eq('id', item.id)
+
+        if (updateError) {
+          console.warn(`Stok iade edilemedi (ürün #${item.id}):`, updateError)
+        }
+      } catch (err) {
+        console.warn(`Stok iade hatası (ürün #${item.id}):`, err)
+      }
+    }),
+  )
+}
+
 export async function createOrder({ order, user }) {
   const localOrder = { ...order }
+  const { subtotal, shippingCost, totalAmount, itemCount } = computeOrderTotals(
+    order.items,
+  )
+  localOrder.subtotal = subtotal
+  localOrder.shippingCost = shippingCost
+  localOrder.totalAmount = totalAmount
+  localOrder.total = totalAmount
+  localOrder.itemCount = itemCount
 
   if (isSupabaseConfigured && supabase) {
-    try {
-      const userEmail = (user?.email || order.customer?.email || '')
-        .trim()
-        .toLowerCase()
-      const customerName = (order.customer?.fullName || user?.name || '').trim()
-      const phone = (order.phone || order.customer?.phone || '').trim()
-      const shippingAddress = (
-        order.shippingAddress ||
-        [
-          order.customer?.address?.trim(),
-          [order.customer?.city?.trim(), order.customer?.postalCode?.trim()]
-            .filter(Boolean)
-            .join(' / '),
-        ]
-          .filter(Boolean)
-          .join(', ')
-      ).trim()
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession()
+    if (sessionError || !sessionData?.session?.user) {
+      throw new Error('Sipariş oluşturmak için lütfen giriş yapın.')
+    }
 
+    const paymentMethodCode =
+      order.payment_method === 'cash_on_delivery' ||
+      order.paymentMethod === 'Kapıda Ödeme'
+        ? 'cash_on_delivery'
+        : 'card'
+
+    const userEmail = (user?.email || sessionData.session.user.email || order.customer?.email || '')
+      .trim()
+      .toLowerCase()
+    const customerName = (order.customer?.fullName || user?.name || '').trim()
+    const phone = (order.phone || order.customer?.phone || '').trim()
+    const shippingAddress = (
+      order.shippingAddress ||
+      [
+        order.customer?.address?.trim(),
+        [order.customer?.city?.trim(), order.customer?.postalCode?.trim()]
+          .filter(Boolean)
+          .join(' / '),
+      ]
+        .filter(Boolean)
+        .join(', ')
+    ).trim()
+
+    let rpcRes = await supabase.rpc('create_order_atomic', {
+      p_user_email: userEmail,
+      p_customer_name: customerName,
+      p_phone: phone || null,
+      p_shipping_address: shippingAddress || null,
+      p_items: order.items,
+      p_payment_method: paymentMethodCode,
+    })
+
+    if (rpcRes.error && isMissingRpcError(rpcRes.error)) {
+      rpcRes = await supabase.rpc('create_order_atomic', {
+        p_user_email: userEmail,
+        p_customer_name: customerName,
+        p_phone: phone || null,
+        p_shipping_address: shippingAddress || null,
+        p_items: order.items,
+      })
+    }
+
+    if (!rpcRes.error && rpcRes.data) {
+      localOrder.id = String(rpcRes.data.id)
+      localOrder.supabaseId = rpcRes.data.id
+      localOrder.totalAmount = Number(rpcRes.data.total_amount ?? totalAmount)
+      localOrder.total = localOrder.totalAmount
+      localOrder.shippingCost = Number(rpcRes.data.shipping_cost ?? shippingCost)
+      localOrder.payment_method = rpcRes.data.payment_method || paymentMethodCode
+      if (Array.isArray(rpcRes.data.items)) {
+        localOrder.items = rpcRes.data.items
+      }
+    } else if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
+      throw new Error(rpcRes.error.message || 'Sipariş oluşturulamadı.')
+    } else {
       const { data, error } = await supabase
         .from('orders')
         .insert([
@@ -78,10 +198,9 @@ export async function createOrder({ order, user }) {
             phone: phone || null,
             shipping_address: shippingAddress || null,
             items: order.items,
-            total_amount: Number(
-              (order.totalAmount ?? order.total ?? 0).toFixed(2),
-            ),
-            shipping_cost: Number((order.shippingCost ?? 0).toFixed(2)),
+            total_amount: totalAmount,
+            shipping_cost: shippingCost,
+            payment_method: paymentMethodCode,
             status: 'Hazırlanıyor',
             created_at: order.date,
           },
@@ -89,19 +208,19 @@ export async function createOrder({ order, user }) {
         .select()
         .single()
 
-      if (!error && data) {
-        localOrder.supabaseId = data.id
-      } else if (error) {
-        console.warn(
-          'Supabase sipariş kaydı yapılamadı, yerel kayıt kullanılıyor:',
-          error,
+      if (error || !data) {
+        throw new Error(
+          `Sipariş veritabanına kaydedilemedi: ${error?.message || 'Bilinmeyen hata'}`,
         )
       }
 
+      localOrder.id = String(data.id)
+      localOrder.supabaseId = data.id
+      localOrder.payment_method = data.payment_method || paymentMethodCode
       await decrementProductStocks(order.items)
-    } catch (err) {
-      console.warn('Supabase sipariş işlemi sırasında hata:', err)
     }
+  } else if (import.meta.env.PROD) {
+    throw new Error('Sipariş servisi yapılandırılmamış.')
   }
 
   saveOrderLocally(localOrder, user)
@@ -111,22 +230,28 @@ export async function createOrder({ order, user }) {
 function mapSupabaseOrderRow(row, localBySupabaseId, fallbackName, fallbackEmail) {
   const matchedLocal = localBySupabaseId.get(String(row.id))
   const items = Array.isArray(row.items) ? row.items : []
-  const activeItems = items.filter((item) => !item.isCancelled)
-  const itemCount = activeItems.reduce(
-    (sum, item) => sum + (Number(item.quantity) || 1),
-    0,
-  )
+  const { subtotal, itemCount } = computeOrderTotals(items)
+  const shippingCost = Number(row.shipping_cost ?? 0)
+  const totalAmount = Number(row.total_amount ?? subtotal + shippingCost)
 
   return {
     id: String(row.id),
     supabaseId: row.id,
     date: row.created_at || matchedLocal?.date || new Date().toISOString(),
     status: row.status || 'Hazırlanıyor',
-    total: Number(row.total_amount ?? 0),
-    shippingCost: Number(row.shipping_cost ?? 0),
+    subtotal,
+    total: totalAmount,
+    totalAmount,
+    shippingCost,
     items,
     itemCount,
-    paymentMethod: matchedLocal?.paymentMethod,
+    paymentMethod:
+      row.payment_method === 'cash_on_delivery'
+        ? 'Kapıda Ödeme'
+        : row.payment_method === 'card'
+          ? 'Kart (Demo)'
+          : matchedLocal?.paymentMethod,
+    payment_method: row.payment_method || matchedLocal?.payment_method || 'card',
     cardLastFour: matchedLocal?.cardLastFour,
     customer: {
       ...(matchedLocal?.customer || {}),
@@ -194,41 +319,82 @@ export async function getOrdersForUser({ user }) {
   return localOrders
 }
 
-export async function updateOrderInStore({ orderId, targetOrder, updater, user }) {
+export async function updateOrderInStore({
+  orderId,
+  targetOrder,
+  updater,
+  user,
+  cancelItemIndex = null,
+}) {
   const key = getOrderStorageKey(user)
   const currentLocal = readJSON(key, [])
   const localList = Array.isArray(currentLocal) ? currentLocal : []
 
-  const updatedTarget = updater(targetOrder)
-  const nextLocal = localList.map((ord) => {
-    const matchesLocal =
-      ord.id === orderId ||
-      (ord.supabaseId !== undefined &&
-        String(ord.supabaseId) === String(orderId))
-    return matchesLocal ? updater(ord) : ord
-  })
-  writeJSON(key, nextLocal)
-
-  const supabaseOrderId = targetOrder?.supabaseId ?? (targetOrder?.source === 'supabase' ? targetOrder.id : null)
+  let updatedTarget = updater(targetOrder)
+  const supabaseOrderId =
+    targetOrder?.supabaseId ??
+    (targetOrder?.source === 'supabase' ? targetOrder.id : null)
 
   if (isSupabaseConfigured && supabase && supabaseOrderId !== null) {
-    try {
+
+    const rpcRes = await supabase.rpc('cancel_order_or_item', {
+      p_order_id: Number(supabaseOrderId),
+      p_item_index: cancelItemIndex,
+    })
+
+    if (!rpcRes.error && rpcRes.data) {
+      const localBySupabaseId = new Map()
+      for (const ord of localList) {
+        if (ord?.supabaseId !== undefined && ord?.supabaseId !== null) {
+          localBySupabaseId.set(String(ord.supabaseId), ord)
+        }
+      }
+      updatedTarget = mapSupabaseOrderRow(
+        rpcRes.data,
+        localBySupabaseId,
+        user?.name,
+        user?.email,
+      )
+    } else if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
+      throw new Error(rpcRes.error.message || 'Sipariş iptal edilemedi.')
+    } else {
       const { error } = await supabase
         .from('orders')
         .update({
           items: updatedTarget.items,
-          total_amount: Number((updatedTarget.total ?? 0).toFixed(2)),
+          shipping_cost: Number((updatedTarget.shippingCost ?? 0).toFixed(2)),
+          total_amount: Number(
+            (updatedTarget.totalAmount ?? updatedTarget.total ?? 0).toFixed(2),
+          ),
           status: updatedTarget.status,
         })
         .eq('id', supabaseOrderId)
 
       if (error) {
-        console.warn('Supabase sipariş güncelleme hatası:', error)
+        throw new Error(`Sipariş güncellenemedi: ${error.message}`)
       }
-    } catch (err) {
-      console.warn('Supabase sipariş güncelleme sırasında hata:', err)
+
+      const prevItems = Array.isArray(targetOrder?.items) ? targetOrder.items : []
+      const nextItems = Array.isArray(updatedTarget?.items)
+        ? updatedTarget.items
+        : []
+      const newlyCancelled = nextItems.filter(
+        (item, idx) => item?.isCancelled && !prevItems[idx]?.isCancelled,
+      )
+      if (newlyCancelled.length > 0) {
+        await restoreProductStocks(newlyCancelled)
+      }
     }
   }
+
+  const nextLocal = localList.map((ord) => {
+    const matchesLocal =
+      ord.id === orderId ||
+      (ord.supabaseId !== undefined &&
+        String(ord.supabaseId) === String(orderId))
+    return matchesLocal ? updatedTarget : ord
+  })
+  writeJSON(key, nextLocal)
 
   return updatedTarget
 }
@@ -258,6 +424,7 @@ function normalizeAdminOrderRow(row) {
     itemCount,
     totalAmount: Number(row.total_amount ?? 0),
     shippingCost: Number(row.shipping_cost ?? 0),
+    paymentMethod: row.payment_method || 'card',
     status: row.status || 'Hazırlanıyor',
     createdAt: row.created_at || new Date().toISOString(),
   }

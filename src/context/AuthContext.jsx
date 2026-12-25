@@ -21,7 +21,7 @@ const SESSION_KEY = 'mini-store-session'
 const AuthContext = createContext(null)
 
 function loadSyncLocalSession() {
-  if (isSupabaseConfigured) return null
+  if (isSupabaseConfigured || import.meta.env.PROD) return null
   const session = readJSON(SESSION_KEY, null)
   return session &&
     typeof session.id === 'string' &&
@@ -121,7 +121,6 @@ export function AuthProvider({ children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext)
   if (!context) {

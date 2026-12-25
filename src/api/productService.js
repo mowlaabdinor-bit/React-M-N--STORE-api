@@ -99,7 +99,6 @@ async function request(path, options = {}) {
   return res.json()
 }
 
-// GET /products?limit=&skip=
 export async function getProducts({ limit = 1000, skip = 0, signal } = {}) {
   const safeSkip = Math.max(0, Number(skip) || 0)
   const safeLimit = Math.max(1, Number(limit) || 1000)
@@ -133,7 +132,6 @@ export async function getProducts({ limit = 1000, skip = 0, signal } = {}) {
   return request(`/products?limit=${safeLimit}&skip=${safeSkip}`, { signal })
 }
 
-// GET /products/search?q=
 export async function searchProducts(query, { limit = 1000, signal } = {}) {
   const safeLimit = Math.max(1, Number(limit) || 1000)
 
@@ -141,7 +139,12 @@ export async function searchProducts(query, { limit = 1000, signal } = {}) {
     try {
       const safeQuery = String(query ?? '')
         .trim()
-        .replace(/[,()]/g, ' ')
+        .slice(0, 100)
+        .replace(/[,()*]/g, ' ')
+        .replace(/[\\.]/g, ' ')
+        .replace(/%/g, '\\%')
+        .replace(/_/g, '\\_')
+        .replace(/\s+/g, ' ')
         .trim()
 
       if (!safeQuery) {
@@ -180,7 +183,6 @@ export async function searchProducts(query, { limit = 1000, signal } = {}) {
   )
 }
 
-// GET /products/{id}
 export async function getProductById(id, { signal } = {}) {
   if (await hasSupabaseProducts(signal)) {
     try {
@@ -189,12 +191,16 @@ export async function getProductById(id, { signal } = {}) {
 
       const { data, error } = await dbQuery
       if (signal?.aborted) throw createAbortError()
-      if (!error && data) {
-        return normalizeSupabaseProduct(data)
+      if (error) {
+        throw new Error(`Ürün yüklenemedi: ${error.message}`)
       }
+      if (!data) {
+        throw new Error('Ürün bulunamadı.')
+      }
+      return normalizeSupabaseProduct(data)
     } catch (err) {
       if (isAbortError(err)) throw err
-      console.warn('Supabase ürün detayı alınamadı, DummyJSON fallback kullanılıyor:', err)
+      throw err
     }
   }
 
@@ -223,7 +229,6 @@ async function fetchSupabaseCategories(signal) {
   }))
 }
 
-// GET /products/category-list
 export async function getCategoryList({ signal } = {}) {
   if (await hasSupabaseProducts(signal)) {
     try {
@@ -249,9 +254,6 @@ export async function getCategoryList({ signal } = {}) {
   })
 }
 
-// GET /products/categories
-// Yeni DummyJSON sürümü { slug, name, url } nesneleri döndürür,
-// eski sürüm düz string döndürür. İkisini de aynı şekle çeviriyoruz.
 export async function getCategories({ signal } = {}) {
   if (await hasSupabaseProducts(signal)) {
     try {
@@ -272,7 +274,6 @@ export async function getCategories({ signal } = {}) {
   )
 }
 
-// GET /products/category/{slug}
 export async function getProductsByCategory(
   slug,
   { limit = 1000, signal } = {},
@@ -458,14 +459,21 @@ export async function uploadProductImage(file) {
     'image/gif',
     'image/avif',
   ]
-  if (file.type && !allowedTypes.includes(file.type)) {
+  const allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']
+
+  if (!file.type || !allowedTypes.includes(file.type)) {
     throw new Error(
       'Yalnızca JPG, PNG, WEBP, GIF veya AVIF formatında görseller yüklenebilir.',
     )
   }
 
-  const rawExt = file.name.split('.').pop() || 'jpg'
-  const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+  const rawExt = file.name.includes('.') ? file.name.split('.').pop() : ''
+  const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (!ext || !allowedExtensions.includes(ext)) {
+    throw new Error(
+      'Geçersiz dosya uzantısı. Yalnızca .jpg, .jpeg, .png, .webp, .gif veya .avif yüklenebilir.',
+    )
+  }
   const baseName =
     file.name
       .replace(/\.[^/.]+$/, '')

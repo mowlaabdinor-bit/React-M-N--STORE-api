@@ -77,11 +77,11 @@ function ProductCard({ product }) {
 
           <div className="mt-auto flex flex-wrap items-baseline gap-1.5 pt-1.5 sm:pt-2">
             <span className="text-base font-bold text-brand-navy sm:text-lg">
-              ${price.toFixed(2)}
+              ${Number(price ?? 0).toFixed(2)}
             </span>
-            {hasDiscount && (
+            {hasDiscount && originalPrice !== null && (
               <span className="text-[11px] text-gray-400 line-through sm:text-xs">
-                ${originalPrice.toFixed(2)}
+                ${Number(originalPrice).toFixed(2)}
               </span>
             )}
           </div>

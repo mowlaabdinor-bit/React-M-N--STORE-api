@@ -14,7 +14,6 @@ function Auth({ mode }) {
   const { user, login, register } = useAuth()
   const location = useLocation()
 
-  // Korumalı sayfadan yönlendirildiyse girişten sonra oraya dön
   const from = location.state?.from
   const redirectTo = from ? `${from.pathname}${from.search}` : '/'
 
@@ -67,7 +66,7 @@ function Auth({ mode }) {
       } else {
         await login(values)
       }
-      // Başarılıysa user dolar ve aşağıdaki <Navigate> devreye girer
+
     } catch (err) {
       setFormError(err.message)
       setSubmitting(false)

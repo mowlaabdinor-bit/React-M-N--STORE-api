@@ -9,29 +9,47 @@ import {
   FREE_SHIPPING_UNDER_LIMIT,
   calculateShippingCost,
 } from '../utils/pricing'
-import { initialCheckoutValues, validateCheckout } from '../utils/validators'
+import {
+  initialCheckoutValues,
+  isExpiryInFuture,
+  isValidLuhn,
+  isValidName,
+  validateCheckout,
+} from '../utils/validators'
+
+function createLocalOrderId() {
+  return `MS-${String(Date.now()).slice(-8)}`
+}
 
 function validateCard(values) {
   const errors = {}
 
-  if (!values.cardName.trim()) {
+  const cardName = String(values.cardName ?? '').trim()
+  if (!cardName) {
     errors.cardName = 'Kart sahibinin adı boş bırakılamaz.'
+  } else if (!isValidName(cardName)) {
+    errors.cardName =
+      'Kart sahibinin adı 2-100 karakter olmalı ve yalnızca harf içermelidir.'
   }
 
-  const rawNumber = values.cardNumber.replace(/\s/g, '')
+  const rawNumber = String(values.cardNumber ?? '').replace(/\s/g, '')
   if (!rawNumber) {
     errors.cardNumber = 'Kart numarası boş bırakılamaz.'
   } else if (!/^\d{16}$/.test(rawNumber)) {
     errors.cardNumber = 'Kart numarası 16 haneli olmalıdır.'
+  } else if (!isValidLuhn(rawNumber)) {
+    errors.cardNumber = 'Geçersiz kart numarası (Luhn kontrolü başarısız).'
   }
 
-  if (!values.cardExpiry.trim()) {
+  if (!String(values.cardExpiry ?? '').trim()) {
     errors.cardExpiry = 'Son kullanma tarihi boş bırakılamaz.'
   } else if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(values.cardExpiry)) {
     errors.cardExpiry = 'Geçerli bir tarih girin (AA/YY).'
+  } else if (!isExpiryInFuture(values.cardExpiry)) {
+    errors.cardExpiry = 'Kartın son kullanma tarihi geçmiş olamaz.'
   }
 
-  if (!values.cardCvv.trim()) {
+  if (!String(values.cardCvv ?? '').trim()) {
     errors.cardCvv = 'CVV boş bırakılamaz.'
   } else if (!/^\d{3}$/.test(values.cardCvv)) {
     errors.cardCvv = 'CVV 3 haneli olmalıdır.'
@@ -47,8 +65,8 @@ function Checkout() {
 
   const [values, setValues] = useState(() => ({
     ...initialCheckoutValues,
-    fullName: user?.name ?? '',
-    email: user?.email ?? '',
+    fullName: null,
+    email: null,
   }))
   const [touched, setTouched] = useState({})
   const [paymentMethod, setPaymentMethod] = useState('card')
@@ -61,13 +79,20 @@ function Checkout() {
   const [cardTouched, setCardTouched] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
   const [order, setOrder] = useState(null)
+
+  const effectiveValues = {
+    ...values,
+    fullName: values.fullName ?? user?.name ?? '',
+    email: values.email ?? user?.email ?? '',
+  }
 
   const shippingCost = calculateShippingCost(totalPrice)
   const hasFreeShipping = shippingCost === 0
   const grandTotal = Number((totalPrice + shippingCost).toFixed(2))
 
-  const errors = validateCheckout(values)
+  const errors = validateCheckout(effectiveValues)
   const cardErrors = paymentMethod === 'card' ? validateCard(cardValues) : {}
 
   const errorFor = (name) => (touched[name] || submitted ? errors[name] : '')
@@ -133,11 +158,11 @@ function Checkout() {
     }
 
     setSubmitting(true)
-    await new Promise((resolve) => setTimeout(resolve, 1200))
+    setSubmitError('')
 
-    const cleanAddress = values.address.trim()
-    const cleanCity = values.city.trim()
-    const cleanPostalCode = values.postalCode.trim()
+    const cleanAddress = effectiveValues.address.trim()
+    const cleanCity = effectiveValues.city.trim()
+    const cleanPostalCode = effectiveValues.postalCode.trim()
     const fullShippingAddress = [
       cleanAddress,
       [cleanCity, cleanPostalCode].filter(Boolean).join(' / '),
@@ -146,7 +171,7 @@ function Checkout() {
       .join(', ')
 
     const newOrder = {
-      id: `MS-${Date.now().toString().slice(-8)}`,
+      id: createLocalOrderId(),
       date: new Date().toISOString(),
       itemCount: totalItems,
       total: totalPrice,
@@ -154,37 +179,47 @@ function Checkout() {
       totalAmount: grandTotal,
       status: 'Hazırlanıyor',
       paymentMethod: paymentMethod === 'card' ? 'Kredi / Banka Kartı' : 'Kapıda Ödeme',
+      payment_method: paymentMethod === 'card' ? 'card' : 'cash_on_delivery',
       cardLastFour:
         paymentMethod === 'card'
           ? cardValues.cardNumber.replace(/\s/g, '').slice(-4)
           : null,
-      phone: values.phone.trim(),
+      phone: effectiveValues.phone.trim(),
       shippingAddress: fullShippingAddress,
       items: items.map((item) => ({
         id: item.id,
         title: item.title,
         price: item.price,
+        basePrice: item.basePrice ?? item.price,
         quantity: item.quantity,
+        multiplier: Number(item.multiplier) || 1,
+        stockUnit: item.stockUnit || null,
         thumbnail: item.thumbnail,
         category: item.category || '',
         variant: item.variant || null,
         variantLabel: item.variantLabel || null,
       })),
       customer: {
-        fullName: values.fullName.trim(),
-        email: values.email.trim(),
-        phone: values.phone.trim(),
+        fullName: effectiveValues.fullName.trim(),
+        email: effectiveValues.email.trim(),
+        phone: effectiveValues.phone.trim(),
         city: cleanCity,
         postalCode: cleanPostalCode,
         address: cleanAddress,
       },
     }
 
-    const savedOrder = await createOrder({ order: newOrder, user })
-
-    setOrder(savedOrder)
-    clearCart()
-    setSubmitting(false)
+    try {
+      const savedOrder = await createOrder({ order: newOrder, user })
+      setOrder(savedOrder)
+      clearCart()
+    } catch (err) {
+      setSubmitError(
+        err?.message || 'Sipariş oluşturulurken bir hata oluştu. Lütfen tekrar deneyin.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const handleCloseModal = () => {
@@ -225,7 +260,7 @@ function Checkout() {
       </h1>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Form */}
+
         <form
           onSubmit={handleSubmit}
           noValidate
@@ -237,23 +272,24 @@ function Checkout() {
             </h2>
 
             <div className="space-y-4">
-              <FormField
-                label="Ad Soyad"
-                name="fullName"
-                value={values.fullName}
-                onChange={handleChange}
-                onBlur={handleBlur}
-                error={errorFor('fullName')}
-                autoComplete="name"
-                placeholder="Ayşe Yılmaz"
-              />
+                  <FormField
+                  label="Ad Soyad"
+                  name="fullName"
+                  maxLength={100}
+                  value={effectiveValues.fullName}
+                  onChange={handleChange}
+                  onBlur={handleBlur}
+                  error={errorFor('fullName')}
+                  autoComplete="name"
+                  placeholder="Ayşe Yılmaz"
+                />
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   label="E-posta"
                   name="email"
                   type="email"
-                  value={values.email}
+                  value={effectiveValues.email}
                   onChange={handleChange}
                   onBlur={handleBlur}
                   error={errorFor('email')}
@@ -293,8 +329,7 @@ function Checkout() {
                   onBlur={handleBlur}
                   error={errorFor('postalCode')}
                   autoComplete="postal-code"
-                  inputMode="numeric"
-                  maxLength={5}
+                  maxLength={12}
                   placeholder="06000"
                 />
               </div>
@@ -303,6 +338,7 @@ function Checkout() {
                 label="Açık Adres"
                 name="address"
                 multiline
+                maxLength={500}
                 value={values.address}
                 onChange={handleChange}
                 onBlur={handleBlur}
@@ -313,7 +349,6 @@ function Checkout() {
             </div>
           </div>
 
-          {/* Ödeme Yöntemi */}
           <div className="border-t border-gray-200 pt-6">
             <h2 className="mb-3 text-lg font-semibold text-gray-900">
               Ödeme Yöntemi
@@ -373,9 +408,17 @@ function Checkout() {
 
             {paymentMethod === 'card' ? (
               <div className="mt-4 space-y-4 rounded-xl border border-gray-200 bg-gray-50/75 p-4">
+                <p
+                  role="note"
+                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                >
+                  <strong>Demo Ödeme:</strong> Bu ortamda gerçek kart çekimi yapılmaz. Test amaçlı geçerli formatta (Luhn uyumlu) kart bilgisi girebilirsiniz.
+                </p>
+
                 <FormField
                   label="Kart Üzerindeki İsim"
                   name="cardName"
+                  maxLength={100}
                   value={cardValues.cardName}
                   onChange={handleCardNameChange}
                   onBlur={handleCardBlur}
@@ -433,6 +476,15 @@ function Checkout() {
             )}
           </div>
 
+          {submitError && (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+            >
+              {submitError}
+            </p>
+          )}
+
           <button
             type="submit"
             disabled={submitting}
@@ -442,7 +494,6 @@ function Checkout() {
           </button>
         </form>
 
-        {/* Sipariş özeti */}
         <aside className="h-fit rounded-xl border border-gray-200 bg-white p-6 shadow-sm lg:sticky lg:top-6">
           <h2 className="mb-4 text-lg font-bold text-gray-900">
             Sipariş Özeti

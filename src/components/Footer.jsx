@@ -124,7 +124,7 @@ function Footer() {
       <footer className="mt-12 border-t border-white/10 bg-brand-navy text-slate-300">
         <div className="mx-auto max-w-7xl px-4 py-10 sm:py-12">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-3 lg:gap-12">
-            {/* 1. Sütun: Marka Kimliği */}
+
             <div className="space-y-3">
               <Link
                 to="/"
@@ -147,7 +147,6 @@ function Footer() {
               </p>
             </div>
 
-            {/* 2. Sütun: Hızlı Navigasyon */}
             <div>
               <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white">
                 Hızlı Bağlantılar
@@ -184,7 +183,6 @@ function Footer() {
               </ul>
             </div>
 
-            {/* 3. Sütun: Müşteri Destek ve Bilgi */}
             <div>
               <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-white">
                 Müşteri Desteği
@@ -240,7 +238,6 @@ function Footer() {
             </div>
           </div>
 
-          {/* Alt Telif ve Durum Satırı */}
           <div className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-white/10 pt-6 text-center text-xs text-slate-400 sm:flex-row sm:text-left">
             <p>© 2026 Som Mini Mall. Tüm hakları saklıdır.</p>
             <a
@@ -258,7 +255,6 @@ function Footer() {
         </div>
       </footer>
 
-      {/* Müşteri Destek Bilgi Penceresi */}
       {modalContent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <button

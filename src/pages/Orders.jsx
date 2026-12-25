@@ -8,6 +8,7 @@ import {
 } from '../api/orderService'
 import Loader from '../components/Loader'
 import { useAuth } from '../context/AuthContext'
+import { calculateShippingCost } from '../utils/pricing'
 
 function formatDate(isoString) {
   try {
@@ -67,6 +68,7 @@ function Orders() {
   const [ordersState, setOrdersState] = useState({ key: null, list: [] })
   const [expandedOrders, setExpandedOrders] = useState({})
   const [refreshing, setRefreshing] = useState(false)
+  const [ordersError, setOrdersError] = useState('')
 
   const loading = Boolean(userKey && ordersState.key !== userKey)
   const orders = userKey && ordersState.key === userKey ? ordersState.list : []
@@ -75,9 +77,12 @@ function Orders() {
     async ({ showSpinner = false } = {}) => {
       if (!user || !userKey) return
       if (showSpinner) setRefreshing(true)
+      setOrdersError('')
       try {
         const list = await getOrdersForUser({ user })
         setOrdersState({ key: userKey, list })
+      } catch (err) {
+        setOrdersError(err?.message || 'Siparişler yüklenirken bir hata oluştu.')
       } finally {
         if (showSpinner) setRefreshing(false)
       }
@@ -89,41 +94,38 @@ function Orders() {
     if (!user || !userKey) return undefined
     let active = true
 
-    getOrdersForUser({ user }).then((list) => {
-      if (active) {
-        setOrdersState({ key: userKey, list })
-      }
-    })
-
-    function handleStorage(e) {
-      if (e.key === storageKey) {
-        getOrdersForUser({ user }).then((list) => {
+    const safeReload = () => {
+      getOrdersForUser({ user })
+        .then((list) => {
           if (active) {
+            setOrdersError('')
             setOrdersState({ key: userKey, list })
           }
         })
+        .catch((err) => {
+          if (active) {
+            setOrdersError(err?.message || 'Siparişler yüklenirken bir hata oluştu.')
+          }
+        })
+    }
+
+    safeReload()
+
+    function handleStorage(e) {
+      if (e.key === storageKey) {
+        safeReload()
       }
     }
 
     function handleVisibilityOrFocus() {
       if (document.visibilityState === 'visible') {
-        getOrdersForUser({ user }).then((list) => {
-          if (active) {
-            setOrdersState({ key: userKey, list })
-          }
-        })
+        safeReload()
       }
     }
 
     const unsubscribeRealtime = subscribeToOrders({
       userEmail: user.email,
-      onChange: () => {
-        getOrdersForUser({ user }).then((list) => {
-          if (active) {
-            setOrdersState({ key: userKey, list })
-          }
-        })
-      },
+      onChange: safeReload,
     })
 
     window.addEventListener('storage', handleStorage)
@@ -163,12 +165,18 @@ function Orders() {
       const activeItems = updatedItems.filter((i) => !i.isCancelled)
       const cancelledItems = updatedItems.filter((i) => i.isCancelled)
 
-      const newTotal = activeItems.reduce(
-        (sum, item) => sum + item.price * item.quantity,
-        0,
+      const newSubtotal = Number(
+        activeItems
+          .reduce(
+            (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0),
+            0,
+          )
+          .toFixed(2),
       )
+      const newShipping = Number(calculateShippingCost(newSubtotal).toFixed(2))
+      const newTotalAmount = Number((newSubtotal + newShipping).toFixed(2))
       const newItemCount = activeItems.reduce(
-        (sum, item) => sum + item.quantity,
+        (sum, item) => sum + (Number(item.quantity) || 0),
         0,
       )
 
@@ -182,23 +190,32 @@ function Orders() {
       return {
         ...ord,
         items: updatedItems,
-        total: newTotal,
+        subtotal: newSubtotal,
+        shippingCost: newShipping,
+        total: newTotalAmount,
+        totalAmount: newTotalAmount,
         itemCount: newItemCount,
         status: newStatus,
       }
     }
 
-    const updatedOrder = await updateOrderInStore({
-      orderId,
-      targetOrder,
-      updater,
-      user,
-    })
+    setOrdersError('')
+    try {
+      const updatedOrder = await updateOrderInStore({
+        orderId,
+        targetOrder,
+        updater,
+        user,
+        cancelItemIndex: itemIndex,
+      })
 
-    setOrdersState((prev) => ({
-      ...prev,
-      list: prev.list.map((ord) => (ord.id === orderId ? updatedOrder : ord)),
-    }))
+      setOrdersState((prev) => ({
+        ...prev,
+        list: prev.list.map((ord) => (ord.id === orderId ? updatedOrder : ord)),
+      }))
+    } catch (err) {
+      setOrdersError(err?.message || 'Ürün iptal edilirken bir hata oluştu.')
+    }
   }
 
   const handleCancelEntireOrder = async (orderId) => {
@@ -218,30 +235,38 @@ function Orders() {
       return {
         ...ord,
         items: updatedItems,
+        subtotal: 0,
+        shippingCost: 0,
         total: 0,
+        totalAmount: 0,
         itemCount: 0,
         status: 'İptal Edildi',
       }
     }
 
-    const updatedOrder = await updateOrderInStore({
-      orderId,
-      targetOrder,
-      updater,
-      user,
-    })
+    setOrdersError('')
+    try {
+      const updatedOrder = await updateOrderInStore({
+        orderId,
+        targetOrder,
+        updater,
+        user,
+        cancelItemIndex: null,
+      })
 
-    setOrdersState((prev) => ({
-      ...prev,
-      list: prev.list.map((ord) => (ord.id === orderId ? updatedOrder : ord)),
-    }))
+      setOrdersState((prev) => ({
+        ...prev,
+        list: prev.list.map((ord) => (ord.id === orderId ? updatedOrder : ord)),
+      }))
+    } catch (err) {
+      setOrdersError(err?.message || 'Sipariş iptal edilirken bir hata oluştu.')
+    }
   }
 
   if (!authReady) {
     return <Loader text="Hesap bilgileri yükleniyor..." />
   }
 
-  // Oturum yoksa giriş yapmaya yönlendiren temiz ekran
   if (!user) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-16">
@@ -299,7 +324,6 @@ function Orders() {
         ← Alışverişe Devam Et
       </Link>
 
-      {/* Kullanıcı Profil Kartı */}
       <section
         aria-label="Hesap Bilgileri"
         className="mb-8 flex flex-col justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:p-6"
@@ -359,6 +383,15 @@ function Orders() {
         </button>
       </div>
 
+      {ordersError && (
+        <p
+          role="alert"
+          className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+        >
+          {ordersError}
+        </p>
+      )}
+
       {loading ? (
         <Loader text="Siparişler yükleniyor..." />
       ) : orders.length === 0 ? (
@@ -391,7 +424,6 @@ function Orders() {
                 key={order.id}
                 className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
               >
-                {/* Sipariş Üst Bilgi Başlığı */}
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 bg-gray-50/75 px-5 py-4">
                   <div className="flex flex-wrap items-center gap-4 text-sm">
                     <div>
@@ -419,7 +451,6 @@ function Orders() {
                   </div>
                 </div>
 
-                {/* Hızlı Görünüm ve Aksiyon Çubuğu */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2 text-gray-600">
                     <span>{order.itemCount} adet aktif ürün</span>
@@ -469,10 +500,8 @@ function Orders() {
                   </div>
                 </div>
 
-                {/* Açılır / Kapanır Detay Bölümü */}
                 {isExpanded && (
                   <div className="space-y-4 p-5">
-                    {/* Ürün Listesi */}
                     <div>
                       <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
                         Sipariş Edilen Ürünler
@@ -564,7 +593,6 @@ function Orders() {
                       </ul>
                     </div>
 
-                    {/* Teslimat ve Ödeme Detayları */}
                     <div className="grid gap-3 rounded-lg border border-gray-100 bg-gray-50/75 p-4 text-xs text-gray-600 sm:grid-cols-2">
                       <div>
                         <span className="block font-semibold text-gray-800">

@@ -4,6 +4,14 @@ import { readJSON, removeKey, writeJSON } from '../utils/storage'
 const USERS_KEY = 'mini-store-users'
 const SESSION_KEY = 'mini-store-session'
 
+function assertLocalFallbackAllowed() {
+  if (import.meta.env.PROD) {
+    throw new Error(
+      'Kimlik doğrulama servisi yapılandırılmamış. Lütfen yönetici ile iletişime geçin.',
+    )
+  }
+}
+
 async function hashPassword(password) {
   const data = new TextEncoder().encode(password)
   const buffer = await crypto.subtle.digest('SHA-256', data)
@@ -50,6 +58,7 @@ export function mapSupabaseUser(sbUser, fallbackName = '') {
     id: sbUser.id,
     name: String(metaName).trim(),
     email,
+    role: sbUser.app_metadata?.role || null,
   }
 }
 
@@ -112,7 +121,7 @@ export async function signUpUser({ name, email, password }) {
     }
   }
 
-  // Fallback: localStorage üzerinden kayıt
+  assertLocalFallbackAllowed()
   const passwordHash = await hashPassword(password)
   const users = loadLocalUsers()
   if (users.some((u) => u.email === normalizedEmail)) {
@@ -154,7 +163,7 @@ export async function signInUser({ email, password }) {
     return mapSupabaseUser(data.user)
   }
 
-  // Fallback: localStorage üzerinden giriş
+  assertLocalFallbackAllowed()
   const passwordHash = await hashPassword(password)
   const account = loadLocalUsers().find(
     (u) => u.email === normalizedEmail && u.passwordHash === passwordHash,
@@ -186,6 +195,7 @@ export async function getInitialUser() {
     return null
   }
 
+  if (import.meta.env.PROD) return null
   return loadLocalSession()
 }
 
