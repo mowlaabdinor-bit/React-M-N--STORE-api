@@ -187,3 +187,30 @@ export async function answerProductQuestion({ id, answer, answeredBy }) {
 
   return normalizeQuestionRow(data)
 }
+
+export async function getMyAnsweredQuestions() {
+  if (!isSupabaseConfigured || !supabase) {
+    return []
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession()
+  if (!sessionData?.session?.user) {
+    return []
+  }
+
+  const { data, error } = await supabase.rpc('get_my_answered_questions')
+  if (error) {
+    const msg = String(error.message || '').toLowerCase()
+    if (
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      msg.includes('could not find the function') ||
+      msg.includes('does not exist')
+    ) {
+      return []
+    }
+    throw new Error(`Yanıtlanan sorular alınamadı: ${error.message}`)
+  }
+
+  return (data || []).map(normalizeQuestionRow)
+}

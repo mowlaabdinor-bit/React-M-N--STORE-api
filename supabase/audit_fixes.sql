@@ -404,3 +404,51 @@ $$;
 
 REVOKE ALL ON FUNCTION public.cancel_order_or_item(bigint, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cancel_order_or_item(bigint, integer) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_my_answered_questions()
+RETURNS TABLE (
+  id bigint,
+  product_id bigint,
+  product_title text,
+  question text,
+  answer text,
+  answered_by text,
+  created_at timestamptz
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_jwt_email text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Oturum gerekli.';
+  END IF;
+
+  v_jwt_email := lower(COALESCE(auth.jwt() ->> 'email', ''));
+  IF v_jwt_email = '' THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+    SELECT
+      q.id,
+      q.product_id,
+      q.product_title,
+      q.question,
+      q.answer,
+      q.answered_by,
+      q.created_at
+    FROM public.product_questions q
+    WHERE lower(COALESCE(q.customer_email, '')) = v_jwt_email
+      AND q.answer IS NOT NULL
+      AND btrim(q.answer) <> ''
+    ORDER BY q.created_at DESC
+    LIMIT 50;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_answered_questions() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_my_answered_questions() TO authenticated;

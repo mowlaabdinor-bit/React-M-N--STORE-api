@@ -12,6 +12,7 @@ import { useCart } from '../context/CartContext'
 import { useFavorites } from '../context/FavoritesContext'
 import { isAdminUser } from '../utils/admin'
 import CategoryFilter from './CategoryFilter'
+import NotificationCenter from './NotificationCenter'
 import SearchBar from './SearchBar'
 
 const linkClass =
@@ -219,6 +220,8 @@ function Navbar() {
                 </button>
               </>
             )}
+
+            {user && <NotificationCenter key={user.id} user={user} />}
 
             <Link
               to="/cart"
