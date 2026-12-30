@@ -180,6 +180,7 @@ function Checkout() {
       status: 'Hazırlanıyor',
       paymentMethod: paymentMethod === 'card' ? 'Kredi / Banka Kartı' : 'Kapıda Ödeme',
       payment_method: paymentMethod === 'card' ? 'card' : 'cash_on_delivery',
+      payment_status: paymentMethod === 'card' ? 'paid' : 'pending',
       cardLastFour:
         paymentMethod === 'card'
           ? cardValues.cardNumber.replace(/\s/g, '').slice(-4)

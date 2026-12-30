@@ -53,18 +53,41 @@ CREATE POLICY "orders_admin_update"
   WITH CHECK (public.is_admin());
 
 DROP POLICY IF EXISTS "orders_insert_via_rpc_or_admin" ON public.orders;
-CREATE POLICY "orders_insert_via_rpc_or_admin"
+DROP POLICY IF EXISTS "orders_admin_insert" ON public.orders;
+CREATE POLICY "orders_admin_insert"
   ON public.orders FOR INSERT
   TO authenticated
-  WITH CHECK (
-    public.is_admin()
-    OR lower(user_email) = lower(COALESCE(auth.jwt() ->> 'email', ''))
-  );
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "orders_admin_delete" ON public.orders;
+CREATE POLICY "orders_admin_delete"
+  ON public.orders FOR DELETE
+  TO authenticated
+  USING (public.is_admin());
 
 DROP POLICY IF EXISTS "questions_public_read" ON public.product_questions;
 CREATE POLICY "questions_public_read"
   ON public.product_questions FOR SELECT
-  USING (true);
+  TO authenticated
+  USING (public.is_admin());
+
+DROP VIEW IF EXISTS public.public_product_questions;
+CREATE VIEW public.public_product_questions
+WITH (security_invoker = false)
+AS
+  SELECT
+    id,
+    product_id,
+    product_title,
+    customer_name,
+    question,
+    answer,
+    answered_by,
+    created_at
+  FROM public.product_questions;
+
+REVOKE ALL ON public.public_product_questions FROM PUBLIC;
+GRANT SELECT ON public.public_product_questions TO anon, authenticated;
 
 DROP POLICY IF EXISTS "questions_public_insert" ON public.product_questions;
 CREATE POLICY "questions_public_insert"
@@ -72,7 +95,16 @@ CREATE POLICY "questions_public_insert"
   WITH CHECK (
     char_length(btrim(customer_name)) BETWEEN 2 AND 80
     AND char_length(btrim(question)) BETWEEN 10 AND 1000
+    AND (
+      customer_email IS NULL
+      OR (
+        char_length(btrim(customer_email)) BETWEEN 5 AND 254
+        AND btrim(customer_email) ~* '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]{2,}$'
+        AND position('..' in customer_email) = 0
+      )
+    )
     AND answer IS NULL
+    AND answered_by IS NULL
   );
 
 DROP POLICY IF EXISTS "questions_admin_update" ON public.product_questions;
@@ -81,6 +113,12 @@ CREATE POLICY "questions_admin_update"
   TO authenticated
   USING (public.is_admin())
   WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "questions_admin_delete" ON public.product_questions;
+CREATE POLICY "questions_admin_delete"
+  ON public.product_questions FOR DELETE
+  TO authenticated
+  USING (public.is_admin());
 
 DROP POLICY IF EXISTS "product_images_public_read" ON storage.objects;
 CREATE POLICY "product_images_public_read"
@@ -100,6 +138,7 @@ CREATE POLICY "product_images_admin_delete"
   USING (bucket_id = 'product-images' AND public.is_admin());
 
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_method text DEFAULT 'card';
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_status text DEFAULT 'pending';
 
 DROP FUNCTION IF EXISTS public.create_order_atomic(text, text, text, text, jsonb);
 
@@ -127,16 +166,25 @@ DECLARE
   v_shipping numeric := 0;
   v_total numeric := 0;
   v_payment_method text;
+  v_payment_status text;
   v_normalized_items jsonb := '[]'::jsonb;
   v_order public.orders;
   v_jwt_email text;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Oturum gerekli.';
+  END IF;
+
   IF jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
     RAISE EXCEPTION 'Sepet boş olamaz.';
   END IF;
 
+  IF jsonb_array_length(p_items) > 100 THEN
+    RAISE EXCEPTION 'Tek siparişte en fazla 100 ürün kalemi bulunabilir.';
+  END IF;
+
   v_jwt_email := lower(COALESCE(auth.jwt() ->> 'email', ''));
-  IF v_jwt_email <> '' AND lower(COALESCE(p_user_email, '')) <> v_jwt_email AND NOT public.is_admin() THEN
+  IF NOT public.is_admin() AND (v_jwt_email = '' OR lower(COALESCE(p_user_email, '')) <> v_jwt_email) THEN
     RAISE EXCEPTION 'Sadece kendi e-posta adresinizle sipariş oluşturabilirsiniz.';
   END IF;
 
@@ -145,10 +193,23 @@ BEGIN
     ELSE 'card'
   END;
 
+  v_payment_status := CASE
+    WHEN v_payment_method = 'card' THEN 'paid'
+    ELSE 'pending'
+  END;
+
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
   LOOP
-    v_qty := GREATEST(1, COALESCE((v_item ->> 'quantity')::integer, 0));
-    v_mult := GREATEST(1, COALESCE((v_item ->> 'multiplier')::numeric, 1));
+    v_qty := COALESCE((v_item ->> 'quantity')::integer, 0);
+    IF v_qty < 1 OR v_qty > 1000 THEN
+      RAISE EXCEPTION 'Geçersiz ürün adedi: %', v_qty;
+    END IF;
+
+    v_mult := COALESCE((v_item ->> 'multiplier')::numeric, 1);
+    IF v_mult NOT IN (1, 2, 2.5, 3) THEN
+      RAISE EXCEPTION 'Geçersiz birim çarpanı: %', v_mult;
+    END IF;
+
     v_stock_needed := CEIL(v_qty * v_mult)::integer;
 
     SELECT id, title, price, stock, category, thumbnail
@@ -181,8 +242,8 @@ BEGIN
       'quantity', v_qty,
       'multiplier', v_mult,
       'stockUnits', v_stock_needed,
-      'thumbnail', COALESCE(v_item ->> 'thumbnail', v_product.thumbnail),
-      'category', COALESCE(v_item ->> 'category', v_product.category),
+      'thumbnail', v_product.thumbnail,
+      'category', v_product.category,
       'variant', v_item ->> 'variant',
       'variantLabel', v_item ->> 'variantLabel',
       'isCancelled', false
@@ -204,6 +265,7 @@ BEGIN
     total_amount,
     shipping_cost,
     payment_method,
+    payment_status,
     status
   )
   VALUES (
@@ -215,6 +277,7 @@ BEGIN
     v_total,
     v_shipping,
     v_payment_method,
+    v_payment_status,
     'Hazırlanıyor'
   )
   RETURNING * INTO v_order;
@@ -248,8 +311,13 @@ DECLARE
   v_shipping numeric := 0;
   v_total numeric := 0;
   v_status text;
+  v_payment_status text;
   v_restore integer;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Oturum gerekli.';
+  END IF;
+
   SELECT * INTO v_order
     FROM public.orders
     WHERE id = p_order_id
@@ -260,7 +328,7 @@ BEGIN
   END IF;
 
   v_jwt_email := lower(COALESCE(auth.jwt() ->> 'email', ''));
-  IF NOT public.is_admin() AND lower(COALESCE(v_order.user_email, '')) <> v_jwt_email THEN
+  IF NOT public.is_admin() AND (v_jwt_email = '' OR lower(COALESCE(v_order.user_email, '')) <> v_jwt_email) THEN
     RAISE EXCEPTION 'Bu siparişi iptal etme yetkiniz yok.';
   END IF;
 
@@ -308,10 +376,15 @@ BEGIN
 
   IF v_active_count = 0 THEN
     v_status := 'İptal Edildi';
+    v_payment_status := 'refunded';
     v_shipping := 0;
     v_total := 0;
   ELSE
     v_status := CASE WHEN v_cancelled_count > 0 THEN 'Kısmen İptal Edildi' ELSE 'Hazırlanıyor' END;
+    v_payment_status := COALESCE(
+      v_order.payment_status,
+      CASE WHEN v_order.payment_method = 'cash_on_delivery' THEN 'pending' ELSE 'paid' END
+    );
     v_shipping := CASE WHEN v_subtotal < 20 THEN 0 ELSE 4.99 END;
     v_total := round((v_subtotal + v_shipping)::numeric, 2);
   END IF;
@@ -320,6 +393,7 @@ BEGIN
     SET items = v_new_items,
         shipping_cost = v_shipping,
         total_amount = v_total,
+        payment_status = v_payment_status,
         status = v_status
     WHERE id = p_order_id
     RETURNING * INTO v_order;

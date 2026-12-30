@@ -139,6 +139,8 @@ export async function createOrder({ order, user }) {
       order.paymentMethod === 'Kapıda Ödeme'
         ? 'cash_on_delivery'
         : 'card'
+    const paymentStatusCode =
+      paymentMethodCode === 'card' ? 'paid' : 'pending'
 
     const userEmail = (user?.email || sessionData.session.user.email || order.customer?.email || '')
       .trim()
@@ -157,7 +159,7 @@ export async function createOrder({ order, user }) {
         .join(', ')
     ).trim()
 
-    let rpcRes = await supabase.rpc('create_order_atomic', {
+    const rpcRes = await supabase.rpc('create_order_atomic', {
       p_user_email: userEmail,
       p_customer_name: customerName,
       p_phone: phone || null,
@@ -166,16 +168,6 @@ export async function createOrder({ order, user }) {
       p_payment_method: paymentMethodCode,
     })
 
-    if (rpcRes.error && isMissingRpcError(rpcRes.error)) {
-      rpcRes = await supabase.rpc('create_order_atomic', {
-        p_user_email: userEmail,
-        p_customer_name: customerName,
-        p_phone: phone || null,
-        p_shipping_address: shippingAddress || null,
-        p_items: order.items,
-      })
-    }
-
     if (!rpcRes.error && rpcRes.data) {
       localOrder.id = String(rpcRes.data.id)
       localOrder.supabaseId = rpcRes.data.id
@@ -183,6 +175,7 @@ export async function createOrder({ order, user }) {
       localOrder.total = localOrder.totalAmount
       localOrder.shippingCost = Number(rpcRes.data.shipping_cost ?? shippingCost)
       localOrder.payment_method = rpcRes.data.payment_method || paymentMethodCode
+      localOrder.payment_status = rpcRes.data.payment_status || paymentStatusCode
       if (Array.isArray(rpcRes.data.items)) {
         localOrder.items = rpcRes.data.items
       }
@@ -201,6 +194,7 @@ export async function createOrder({ order, user }) {
             total_amount: totalAmount,
             shipping_cost: shippingCost,
             payment_method: paymentMethodCode,
+            payment_status: paymentStatusCode,
             status: 'Hazırlanıyor',
             created_at: order.date,
           },
@@ -217,6 +211,7 @@ export async function createOrder({ order, user }) {
       localOrder.id = String(data.id)
       localOrder.supabaseId = data.id
       localOrder.payment_method = data.payment_method || paymentMethodCode
+      localOrder.payment_status = data.payment_status || paymentStatusCode
       await decrementProductStocks(order.items)
     }
   } else if (import.meta.env.PROD) {
@@ -252,6 +247,14 @@ function mapSupabaseOrderRow(row, localBySupabaseId, fallbackName, fallbackEmail
           ? 'Kart (Demo)'
           : matchedLocal?.paymentMethod,
     payment_method: row.payment_method || matchedLocal?.payment_method || 'card',
+    payment_status:
+      row.payment_status ||
+      matchedLocal?.payment_status ||
+      (row.status === 'İptal Edildi'
+        ? 'refunded'
+        : row.payment_method === 'cash_on_delivery'
+          ? 'pending'
+          : 'paid'),
     cardLastFour: matchedLocal?.cardLastFour,
     customer: {
       ...(matchedLocal?.customer || {}),
@@ -336,6 +339,11 @@ export async function updateOrderInStore({
     (targetOrder?.source === 'supabase' ? targetOrder.id : null)
 
   if (isSupabaseConfigured && supabase && supabaseOrderId !== null) {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession()
+    if (sessionError || !sessionData?.session?.user) {
+      throw new Error('Bu işlem için lütfen giriş yapın.')
+    }
 
     const rpcRes = await supabase.rpc('cancel_order_or_item', {
       p_order_id: Number(supabaseOrderId),
@@ -358,6 +366,13 @@ export async function updateOrderInStore({
     } else if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
       throw new Error(rpcRes.error.message || 'Sipariş iptal edilemedi.')
     } else {
+      const nextPaymentStatus =
+        updatedTarget.status === 'İptal Edildi'
+          ? 'refunded'
+          : updatedTarget.payment_status ||
+            (updatedTarget.payment_method === 'cash_on_delivery'
+              ? 'pending'
+              : 'paid')
       const { error } = await supabase
         .from('orders')
         .update({
@@ -366,6 +381,7 @@ export async function updateOrderInStore({
           total_amount: Number(
             (updatedTarget.totalAmount ?? updatedTarget.total ?? 0).toFixed(2),
           ),
+          payment_status: nextPaymentStatus,
           status: updatedTarget.status,
         })
         .eq('id', supabaseOrderId)
@@ -410,7 +426,7 @@ function normalizeAdminOrderRow(row) {
   const items = Array.isArray(row.items) ? row.items : []
   const activeItems = items.filter((item) => !item.isCancelled)
   const itemCount = activeItems.reduce(
-    (sum, item) => sum + (Number(item.quantity) || 1),
+    (sum, item) => sum + Math.max(0, Number(item.quantity) || 0),
     0,
   )
 
@@ -425,6 +441,13 @@ function normalizeAdminOrderRow(row) {
     totalAmount: Number(row.total_amount ?? 0),
     shippingCost: Number(row.shipping_cost ?? 0),
     paymentMethod: row.payment_method || 'card',
+    paymentStatus:
+      row.payment_status ||
+      (row.status === 'İptal Edildi'
+        ? 'refunded'
+        : row.payment_method === 'cash_on_delivery'
+          ? 'pending'
+          : 'paid'),
     status: row.status || 'Hazırlanıyor',
     createdAt: row.created_at || new Date().toISOString(),
   }
@@ -453,9 +476,29 @@ export async function updateOrderStatus(orderId, status) {
     throw new Error('Supabase bağlantısı yapılandırılmamış.')
   }
 
+  if (status === 'İptal Edildi') {
+    const rpcRes = await supabase.rpc('cancel_order_or_item', {
+      p_order_id: Number(orderId),
+      p_item_index: null,
+    })
+
+    if (!rpcRes.error && rpcRes.data) {
+      return normalizeAdminOrderRow(rpcRes.data)
+    }
+
+    if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
+      throw new Error(`Sipariş iptal edilemedi: ${rpcRes.error.message}`)
+    }
+  }
+
+  const updatePayload =
+    status === 'İptal Edildi'
+      ? { status, payment_status: 'refunded' }
+      : { status }
+
   const { data, error } = await supabase
     .from('orders')
-    .update({ status })
+    .update(updatePayload)
     .eq('id', orderId)
     .select()
     .single()

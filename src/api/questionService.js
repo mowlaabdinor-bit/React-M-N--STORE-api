@@ -46,14 +46,32 @@ export async function getProductQuestions(productId, { signal } = {}) {
   }
 
   let query = supabase
-    .from('product_questions')
-    .select('*')
+    .from('public_product_questions')
+    .select('id, product_id, product_title, customer_name, question, answer, answered_by, created_at')
     .eq('product_id', toProductIdValue(productId))
     .order('created_at', { ascending: false })
 
   if (signal) query = query.abortSignal(signal)
 
-  const { data, error } = await query
+  let { data, error } = await query
+
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+
+  if (error && (error.code === 'PGRST205' || error.code === '42P01' || /public_product_questions/i.test(error.message || ''))) {
+    let fallbackQuery = supabase
+      .from('product_questions')
+      .select('id, product_id, product_title, customer_name, question, answer, answered_by, created_at')
+      .eq('product_id', toProductIdValue(productId))
+      .order('created_at', { ascending: false })
+
+    if (signal) fallbackQuery = fallbackQuery.abortSignal(signal)
+
+    const fallbackResult = await fallbackQuery
+    data = fallbackResult.data
+    error = fallbackResult.error
+  }
 
   if (signal?.aborted) {
     throw createAbortError()
@@ -98,7 +116,7 @@ export async function createProductQuestion({
     throw new Error('Sorunuz 10 ile 1000 karakter arasında olmalıdır.')
   }
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from('product_questions')
     .insert([
       {
@@ -109,14 +127,21 @@ export async function createProductQuestion({
         question: cleanQuestion,
       },
     ])
-    .select()
-    .single()
 
   if (error) {
     throw new Error(`Sorunuz gönderilemedi: ${error.message}`)
   }
 
-  return normalizeQuestionRow(data)
+  return normalizeQuestionRow({
+    id: crypto.randomUUID(),
+    product_id: toProductIdValue(productId),
+    product_title: String(productTitle ?? '').trim(),
+    customer_name: cleanName,
+    question: cleanQuestion,
+    answer: '',
+    answered_by: '',
+    created_at: new Date().toISOString(),
+  })
 }
 
 export async function getAllProductQuestions() {

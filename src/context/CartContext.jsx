@@ -11,13 +11,18 @@ import {
 import { buildCartKey, resolveVariantSelection } from '../utils/variants'
 import { useAuth } from './AuthContext'
 
-const STORAGE_KEY = 'mini-store-cart'
+const STORAGE_KEY_PREFIX = 'mini-store-cart-'
 
 const CartContext = createContext(null)
 
-function loadCart() {
+function getCartStorageKey(userId) {
+  return userId ? `${STORAGE_KEY_PREFIX}${userId}` : null
+}
+
+function loadCart(storageKey) {
+  if (!storageKey) return []
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return []
 
     const parsed = JSON.parse(raw)
@@ -42,9 +47,10 @@ function loadCart() {
   }
 }
 
-function saveCart(items) {
+function saveCart(storageKey, items) {
+  if (!storageKey) return
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+    localStorage.setItem(storageKey, JSON.stringify(items))
   } catch (err) {
     console.error('Sepet kaydedilemedi:', err)
   }
@@ -219,7 +225,9 @@ function cartReducer(state, action) {
 
 export function CartProvider({ children }) {
   const { user, openAuthModal } = useAuth()
-  const [items, dispatch] = useReducer(cartReducer, undefined, loadCart)
+  const storageKey = getCartStorageKey(user?.id)
+  const [items, dispatch] = useReducer(cartReducer, storageKey, loadCart)
+  const prevStorageKeyRef = useRef(storageKey)
   const [toast, setToast] = useState(null)
   const toastTimerRef = useRef(null)
 
@@ -240,18 +248,29 @@ export function CartProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    saveCart(items)
-  }, [items])
+    if (prevStorageKeyRef.current !== storageKey) {
+      prevStorageKeyRef.current = storageKey
+      dispatch({
+        type: 'REPLACE',
+        payload: storageKey ? loadCart(storageKey) : [],
+      })
+      return
+    }
+    if (storageKey) {
+      saveCart(storageKey, items)
+    }
+  }, [storageKey, items])
 
   useEffect(() => {
+    if (!storageKey) return undefined
     function handleStorage(e) {
-      if (e.key === STORAGE_KEY) {
-        dispatch({ type: 'REPLACE', payload: loadCart() })
+      if (e.key === storageKey) {
+        dispatch({ type: 'REPLACE', payload: loadCart(storageKey) })
       }
     }
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
-  }, [])
+  }, [storageKey])
 
   const value = useMemo(() => {
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0)
@@ -271,16 +290,20 @@ export function CartProvider({ children }) {
           openAuthModal('login')
           return false
         }
+        const safeQty = Math.floor(Number(quantity))
+        if (!Number.isFinite(Number(quantity)) || safeQty <= 0) {
+          return false
+        }
         const resolved = resolveVariantSelection(product, variantValue)
         const mult = Number(resolved?.multiplier) > 0 ? Number(resolved.multiplier) : 1
         const used = getTotalProductStockUsed(items, product.id)
-        if (used + quantity * mult > Number(product.stock ?? 0)) {
+        if (used + safeQty * mult > Number(product.stock ?? 0)) {
           showToast('Yetersiz stok: seçilen miktar mevcut stoğu aşıyor')
           return false
         }
         dispatch({
           type: 'ADD',
-          payload: { product, quantity, variantValue },
+          payload: { product, quantity: safeQty, variantValue },
         })
         showToast('Ürün sepete eklendi ✓')
         return true

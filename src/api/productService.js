@@ -430,12 +430,46 @@ export async function updateProduct(id, productInput) {
   return normalizeSupabaseProduct(data)
 }
 
+function extractStorageObjectPath(url) {
+  const value = String(url ?? '').trim()
+  if (!value) return null
+  const marker = '/storage/v1/object/public/product-images/'
+  const idx = value.indexOf(marker)
+  if (idx === -1) return null
+  const rawPath = value.slice(idx + marker.length).split('?')[0]
+  return rawPath ? decodeURIComponent(rawPath) : null
+}
+
 export async function deleteProduct(id) {
   assertSupabaseConfigured()
+
+  const { data: existing } = await supabase
+    .from('products')
+    .select('thumbnail, images')
+    .eq('id', id)
+    .maybeSingle()
 
   const { error } = await supabase.from('products').delete().eq('id', id)
   if (error) {
     throw new Error(`Ürün silinemedi: ${error.message}`)
+  }
+
+  if (existing) {
+    const urls = [
+      existing.thumbnail,
+      ...(Array.isArray(existing.images) ? existing.images : []),
+    ]
+    const paths = Array.from(
+      new Set(urls.map(extractStorageObjectPath).filter(Boolean)),
+    )
+    if (paths.length > 0) {
+      const { error: removeError } = await supabase.storage
+        .from('product-images')
+        .remove(paths)
+      if (removeError) {
+        console.warn('Ürün görselleri silinemedi:', removeError)
+      }
+    }
   }
 
   invalidateProductsCache()
@@ -452,16 +486,16 @@ export async function uploadProductImage(file) {
     throw new Error('Görsel boyutu en fazla 5 MB olabilir.')
   }
 
-  const allowedTypes = [
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-    'image/gif',
-    'image/avif',
-  ]
-  const allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']
+  const mimeToExtensions = {
+    'image/jpeg': ['jpg', 'jpeg'],
+    'image/png': ['png'],
+    'image/webp': ['webp'],
+    'image/gif': ['gif'],
+    'image/avif': ['avif'],
+  }
 
-  if (!file.type || !allowedTypes.includes(file.type)) {
+  const allowedExtsForMime = file.type ? mimeToExtensions[file.type] : null
+  if (!allowedExtsForMime) {
     throw new Error(
       'Yalnızca JPG, PNG, WEBP, GIF veya AVIF formatında görseller yüklenebilir.',
     )
@@ -469,9 +503,9 @@ export async function uploadProductImage(file) {
 
   const rawExt = file.name.includes('.') ? file.name.split('.').pop() : ''
   const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '')
-  if (!ext || !allowedExtensions.includes(ext)) {
+  if (!ext || !allowedExtsForMime.includes(ext)) {
     throw new Error(
-      'Geçersiz dosya uzantısı. Yalnızca .jpg, .jpeg, .png, .webp, .gif veya .avif yüklenebilir.',
+      'Dosya uzantısı ile görsel formatı uyuşmuyor. Lütfen geçerli bir görsel seçin.',
     )
   }
   const baseName =

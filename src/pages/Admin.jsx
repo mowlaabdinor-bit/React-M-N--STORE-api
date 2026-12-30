@@ -968,17 +968,29 @@ function AdminDashboard({ user }) {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${
-                            order.paymentMethod === 'cash_on_delivery'
-                              ? 'border-amber-200 bg-amber-50 text-amber-800'
-                              : 'border-indigo-200 bg-indigo-50 text-indigo-700'
-                          }`}
-                        >
-                          {order.paymentMethod === 'cash_on_delivery'
-                            ? 'Kapıda Ödeme'
-                            : 'Kart (Demo)'}
-                        </span>
+                        {(() => {
+                          const isRefundedOrCancelled =
+                            order.status === 'İptal Edildi' ||
+                            order.paymentStatus === 'refunded'
+                          const isCod = order.paymentMethod === 'cash_on_delivery'
+                          const paymentLabel = isRefundedOrCancelled
+                            ? 'İptal / İade Edildi'
+                            : isCod
+                              ? 'Kapıda Ödeme • Ödeme Bekleniyor'
+                              : 'Kart (Demo) • Ödendi'
+                          const paymentClass = isRefundedOrCancelled
+                            ? 'border-red-200 bg-red-50 text-red-700'
+                            : isCod
+                              ? 'border-orange-200 bg-orange-50 text-orange-700'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          return (
+                            <span
+                              className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${paymentClass}`}
+                            >
+                              {paymentLabel}
+                            </span>
+                          )
+                        })()}
 
                         <span
                           className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badgeClass}`}
@@ -1005,7 +1017,8 @@ function AdminDashboard({ user }) {
                           <select
                             id={`status-${order.id}`}
                             value={
-                              ORDER_STATUS_OPTIONS.includes(order.status)
+                              ORDER_STATUS_OPTIONS.includes(order.status) ||
+                              order.status === 'Kısmen İptal Edildi'
                                 ? order.status
                                 : 'Hazırlanıyor'
                             }
@@ -1015,6 +1028,11 @@ function AdminDashboard({ user }) {
                             }
                             className="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-brand-navy focus:border-brand-orange focus:outline-none disabled:opacity-60"
                           >
+                            {order.status === 'Kısmen İptal Edildi' && (
+                              <option value="Kısmen İptal Edildi" disabled>
+                                Kısmen İptal Edildi
+                              </option>
+                            )}
                             {ORDER_STATUS_OPTIONS.map((statusOption) => (
                               <option key={statusOption} value={statusOption}>
                                 {statusOption}

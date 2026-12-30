@@ -14,6 +14,9 @@ function isValidSupabaseConfig(url, key) {
 
   try {
     const parsed = new URL(url)
+    if (import.meta.env.PROD) {
+      return parsed.protocol === 'https:'
+    }
     return parsed.protocol === 'https:' || parsed.protocol === 'http:'
   } catch {
     return false
