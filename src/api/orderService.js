@@ -510,15 +510,23 @@ export async function updateOrderStatus(orderId, status) {
   return normalizeAdminOrderRow(data)
 }
 
+let orderChannelSeq = 0
+
 export function subscribeToOrders({ userEmail, onChange }) {
   if (!isSupabaseConfigured || !supabase || typeof onChange !== 'function') {
     return () => {}
   }
 
+  orderChannelSeq += 1
+  const uniqueId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${orderChannelSeq}`
+
   const normalizedEmail = userEmail ? userEmail.trim().toLowerCase() : null
   const channelName = normalizedEmail
-    ? `orders-user-${normalizedEmail}`
-    : 'orders-admin-all'
+    ? `orders-user-${normalizedEmail}-${uniqueId}`
+    : `orders-admin-all-${uniqueId}`
 
   const filterConfig = normalizedEmail
     ? {
